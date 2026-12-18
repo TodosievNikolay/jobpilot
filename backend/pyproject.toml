@@ -1,0 +1,31 @@
+[project]
+name = "jobpilot-backend"
+version = "1.0.0"
+description = "JobPilot API: job-search tracker with AI vacancy analysis"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF"]
+ignore = [
+    "B008",  # FastAPI uses Depends()/Query() in argument defaults
+    "RUF001",  # Ukrainian/Russian keywords are intentional in the analyzer and its tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S107"]  # asserts and fake passwords are fine in tests
+"tests/sample_vacancy.py" = ["E501"]  # a pasted posting, kept verbatim
+
+[tool.coverage.run]
+source = ["app"]
+concurrency = ["greenlet", "thread"]  # SQLAlchemy's async layer runs sync code in greenlets
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

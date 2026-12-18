@@ -1,0 +1,98 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Stats, User } from '../lib/types'
+import { mockApi } from '../test/mockApi'
+import { renderWithProviders } from '../test/render'
+import { AnalyzePage } from './AnalyzePage'
+import { ProfilePage } from './ProfilePage'
+import { StatsPage } from './StatsPage'
+
+afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => localStorage.setItem('jobpilot.token', 'tok'))
+
+const me: User = { id: 1, email: 'a@b.co', full_name: 'Alice', skills: ['Python'], created_at: '2026-01-01T00:00:00Z' }
+
+describe('ProfilePage', () => {
+  it('adds skills without duplicates and saves them', async () => {
+    const { calls } = mockApi({
+      'GET /auth/me': () => me,
+      'PATCH /auth/me': ({ body }) => ({ ...me, ...(body as object) }),
+    })
+    renderWithProviders(<ProfilePage />)
+    const input = await screen.findByLabelText('Add a skill')
+
+    await userEvent.type(input, 'FastAPI{Enter}')
+    await userEvent.type(input, 'python{Enter}') // already there, different case
+    await userEvent.click(screen.getByRole('button', { name: '+ Docker' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.')
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+      full_name: 'Alice',
+      skills: ['Python', 'FastAPI', 'Docker'],
+    })
+  })
+
+  it('removes a skill', async () => {
+    mockApi({ 'GET /auth/me': () => me })
+    renderWithProviders(<ProfilePage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Python' }))
+
+    expect(screen.queryByRole('button', { name: 'Remove Python' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '+ Python' })).toBeInTheDocument() // back in the suggestions
+  })
+})
+
+describe('AnalyzePage', () => {
+  it('keeps the button disabled until there is enough text, and fills in an example', async () => {
+    mockApi({ 'GET /auth/me': () => me })
+    renderWithProviders(<AnalyzePage />)
+    const button = await screen.findByRole('button', { name: 'Analyze' })
+    expect(button).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use an example' }))
+
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Job description')
+    expect(textarea.value).toContain('FastAPI')
+    expect(button).toBeEnabled()
+  })
+
+  it('warns when the profile has no skills', async () => {
+    mockApi({ 'GET /auth/me': () => ({ ...me, skills: [] }) })
+    renderWithProviders(<AnalyzePage />)
+    expect(await screen.findByRole('link', { name: 'Add your skills' })).toHaveAttribute('href', '/profile')
+  })
+})
+
+const stats: Stats = {
+  total: 4,
+  by_status: { wishlist: 1, applied: 1, interview: 0, offer: 1, rejected: 1 },
+  active: 1,
+  applications_sent: 3,
+  interview_rate: 0.667,
+  avg_match_score: 61.5,
+  top_skills: [{ skill: 'Python', count: 3 }],
+  skill_gaps: [{ skill: 'Django', count: 2 }],
+  salary: [{ currency: 'USD', vacancies: 2, avg_min: 2000, avg_max: 3000 }],
+}
+
+describe('StatsPage', () => {
+  it('shows the numbers', async () => {
+    mockApi({ 'GET /stats': () => stats })
+    renderWithProviders(<StatsPage />)
+
+    expect(await screen.findByText('67%')).toBeInTheDocument() // reached an interview
+    expect(screen.getByText('62')).toBeInTheDocument() // average match, rounded
+    const gaps = screen.getByRole('heading', { name: 'Skills to learn' }).closest('section') as HTMLElement
+    expect(within(gaps).getByText('Django')).toBeInTheDocument()
+    expect(screen.getByText('$2,000 – $3,000')).toBeInTheDocument()
+  })
+
+  it('explains itself when there is no data', async () => {
+    mockApi({ 'GET /stats': () => ({ ...stats, total: 0 }) })
+    renderWithProviders(<StatsPage />)
+    expect(await screen.findByText('No data yet')).toBeInTheDocument()
+  })
+})
