@@ -13,6 +13,12 @@ your funnel in the statistics.
   posting, compares them with your skills and computes a match score (required skills weigh twice as much).
   - With `ANTHROPIC_API_KEY` set, Claude does the extraction through structured outputs (JSON schema).
   - Without a key, or when the API is down, a deterministic keyword analyzer takes over, so the app always works.
+- **Follow-up reminders.** Moving a vacancy to *Applied* schedules a nudge a week later (never in the past);
+  closing it (offer or rejected) clears it. Due follow-ups appear in a panel above the board, where they can be
+  snoozed or marked done, and as a chip on the card. The date can also be set by hand.
+- **Skills from your resume.** Paste a CV and get skill suggestions to add to your profile in one click. The
+  text is analysed on request and never stored or cached.
+- **CSV export** of all your vacancies (UTF-8 with BOM for Excel, formula-injection safe).
 - **Statistics:** pipeline, funnel (interview rate computed from the status *history*), most requested skills,
   your skill gaps, average salary per currency.
 - JWT authentication, per-user data isolation, rate limiting on the AI endpoints.
@@ -76,8 +82,10 @@ backend/app
     ├── skills.py       skill catalog and aliases (Postgres → PostgreSQL ...)
     ├── heuristic.py    offline extractor (sections, seniority, years)
     ├── llm.py          Claude extractor + fallback wrapper
-    ├── analysis.py     extraction cache + match score
+    ├── analysis.py     extraction cache + match score + skills from a resume
     ├── cache.py        Redis / in-memory cache behind one interface
+    ├── followups.py    when a reminder is scheduled or cleared (pure functions)
+    ├── export.py       CSV export
     └── stats.py        dashboard queries
 ```
 
@@ -88,9 +96,12 @@ backend/app
 | POST | `/api/auth/register`, `/api/auth/login` | Create an account, get a JWT |
 | GET/PATCH | `/api/auth/me` | Profile and skills |
 | GET/POST | `/api/vacancies` | List (filter, search, sort, paginate) / create |
+| GET | `/api/vacancies/reminders?until=YYYY-MM-DD` | Active applications whose follow-up is due, most overdue first |
+| GET | `/api/vacancies/export.csv` | Download all vacancies as CSV |
 | GET/PATCH/DELETE | `/api/vacancies/{id}` | Read with status history / partial update / delete |
 | POST | `/api/vacancies/{id}/analyze` | Analyze the stored description |
 | POST | `/api/ai/analyze` | Analyze pasted text without saving |
+| POST | `/api/ai/profile-skills` | Suggest profile skills from pasted resume text (nothing is stored) |
 | GET | `/api/stats` | Dashboard numbers (cached) |
 | GET | `/api/health` | Database and cache status |
 
@@ -117,6 +128,13 @@ Interactive documentation: `/docs`.
 - **Portable migrations.** Statuses are VARCHAR rather than a native enum type, JSON columns instead of
   Postgres arrays, constraint naming conventions: the same schema works on SQLite (tests) and PostgreSQL.
 - **Optimistic UI.** Moving a card updates the board immediately and rolls back if the server refuses.
+- **Reminders respect the user's calendar day.** The browser sends `until` computed from its own local date,
+  so "today" is right in any time zone. Scheduling rules live in `services/followups.py` as plain functions
+  and a date sent in the same request always beats the automatic one (so the form only sends the date when it
+  was touched).
+- **A resume is personal data.** Resume extraction uses its own prompt, is rate limited like the other AI
+  endpoints, is never cached (unlike posting text), and the endpoint stores nothing: the client chooses which
+  suggestions to save to the profile.
 
 ## Known limitations
 

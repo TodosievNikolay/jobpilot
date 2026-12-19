@@ -3,7 +3,8 @@ import { useMemo, useState, type DragEvent } from 'react'
 import { ScoreBadge } from '../components/AnalysisView'
 import { VacancyDialog } from '../components/VacancyDialog'
 import { api } from '../lib/api'
-import { formatSalary } from '../lib/format'
+import { saveBlob } from '../lib/download'
+import { addDays, followUpInfo, formatSalary, localDate, needsFollowUp } from '../lib/format'
 import {
   STATUS_LABELS,
   STATUSES,
@@ -52,8 +53,13 @@ export function BoardPage() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['vacancies'] })
+      void queryClient.invalidateQueries({ queryKey: ['reminders'] })
       void queryClient.invalidateQueries({ queryKey: ['stats'] })
     },
+  })
+
+  const exportCsv = useMutation({
+    mutationFn: async () => saveBlob(await api.exportVacancies(), 'jobpilot-vacancies.csv'),
   })
 
   const columns = useMemo(() => {
@@ -77,6 +83,7 @@ export function BoardPage() {
   }
 
   const total = vacancies.data?.total ?? 0
+  const today = localDate()
 
   return (
     <div className="board-page">
@@ -99,6 +106,14 @@ export function BoardPage() {
         <span className="spacer" />
         <button
           type="button"
+          className="btn secondary"
+          disabled={exportCsv.isPending}
+          onClick={() => exportCsv.mutate()}
+        >
+          {exportCsv.isPending ? 'Exporting…' : 'Export CSV'}
+        </button>
+        <button
+          type="button"
           className="btn primary"
           onClick={() => setDialog({ id: null, status: 'wishlist' })}
         >
@@ -116,6 +131,13 @@ export function BoardPage() {
           Could not move the vacancy: {move.error.message}
         </p>
       )}
+      {exportCsv.isError && (
+        <p role="alert" className="error">
+          Could not export: {exportCsv.error.message}
+        </p>
+      )}
+
+      <Reminders today={today} onOpen={(vacancy) => setDialog({ id: vacancy.id, status: vacancy.status })} />
 
       {vacancies.isSuccess && total === 0 && !q && !remoteOnly && (
         <div className="empty">
@@ -156,6 +178,7 @@ export function BoardPage() {
                 <VacancyCard
                   key={vacancy.id}
                   vacancy={vacancy}
+                  today={today}
                   onOpen={() => setDialog({ id: vacancy.id, status: vacancy.status })}
                   onMove={(next) => move.mutate({ id: vacancy.id, status: next })}
                 />
@@ -176,16 +199,90 @@ export function BoardPage() {
   )
 }
 
+const SNOOZE_DAYS = 3
+
+/** Applications that are due for a nudge. A secondary widget: if it fails, stay quiet. */
+function Reminders({ today, onOpen }: { today: string; onOpen: (vacancy: Vacancy) => void }) {
+  const queryClient = useQueryClient()
+  const until = addDays(today, 3)
+  const reminders = useQuery({
+    queryKey: ['reminders', until],
+    queryFn: () => api.reminders(until),
+  })
+
+  const reschedule = useMutation({
+    mutationFn: ({ id, followUpAt }: { id: number; followUpAt: string | null }) =>
+      api.updateVacancy(id, { follow_up_at: followUpAt }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['reminders'] })
+      void queryClient.invalidateQueries({ queryKey: ['vacancies'] })
+    },
+  })
+
+  const items = reminders.data ?? []
+  if (items.length === 0) return null
+
+  return (
+    <section className="reminders" aria-label="Follow-ups">
+      <header className="reminders-head">
+        <h2>Follow-ups</h2>
+        <span className="count">{items.length}</span>
+      </header>
+      <ul>
+        {items.map((vacancy) => {
+          const due = vacancy.follow_up_at ? followUpInfo(vacancy.follow_up_at, today) : null
+          return (
+            <li key={vacancy.id}>
+              <button type="button" className="card-title" onClick={() => onOpen(vacancy)}>
+                {vacancy.title}
+              </button>
+              <span className="muted">{vacancy.company}</span>
+              {due && <span className={`tag due ${due.tone}`}>{due.label}</span>}
+              <span className="spacer" />
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={reschedule.isPending}
+                aria-label={`Snooze ${vacancy.title} for ${SNOOZE_DAYS} days`}
+                onClick={() =>
+                  reschedule.mutate({ id: vacancy.id, followUpAt: addDays(today, SNOOZE_DAYS) })
+                }
+              >
+                Snooze {SNOOZE_DAYS}d
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={reschedule.isPending}
+                aria-label={`Mark the follow-up for ${vacancy.title} as done`}
+                onClick={() => reschedule.mutate({ id: vacancy.id, followUpAt: null })}
+              >
+                Done
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function VacancyCard({
   vacancy,
+  today,
   onOpen,
   onMove,
 }: {
   vacancy: Vacancy
+  today: string
   onOpen: () => void
   onMove: (status: Status) => void
 }) {
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.currency)
+  const due =
+    vacancy.follow_up_at && needsFollowUp(vacancy.status)
+      ? followUpInfo(vacancy.follow_up_at, today)
+      : null
   return (
     <li
       className="card"
@@ -203,6 +300,7 @@ function VacancyCard({
         {vacancy.remote && <span className="tag">Remote</span>}
         {vacancy.location && <span className="tag">{vacancy.location}</span>}
         {salary && <span className="tag">{salary}</span>}
+        {due && <span className={`tag due ${due.tone}`}>{due.label}</span>}
       </p>
       <select
         className="status-select"

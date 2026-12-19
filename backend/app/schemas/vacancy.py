@@ -35,6 +35,7 @@ class VacancyBase(BaseModel):
     salary_max: int | None = Field(None, ge=0)
     currency: str = Field("USD", pattern=r"^[A-Z]{3}$")
     applied_at: dt.date | None = None
+    follow_up_at: dt.date | None = None
 
     _validate_url = field_validator("url")(_check_url)
 
@@ -71,6 +72,7 @@ class VacancyUpdate(BaseModel):
     salary_max: int | None = Field(None, ge=0)
     currency: str | None = Field(None, pattern=r"^[A-Z]{3}$")
     applied_at: dt.date | None = None
+    follow_up_at: dt.date | None = None
 
     _validate_url = field_validator("url")(_check_url)
 

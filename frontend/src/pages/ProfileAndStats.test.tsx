@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Stats, User } from '../lib/types'
-import { mockApi } from '../test/mockApi'
+import { errorResponse, mockApi } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
 import { AnalyzePage } from './AnalyzePage'
 import { ProfilePage } from './ProfilePage'
@@ -42,6 +42,90 @@ describe('ProfilePage', () => {
 
     expect(screen.queryByRole('button', { name: 'Remove Python' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '+ Python' })).toBeInTheDocument() // back in the suggestions
+  })
+
+  describe('resume import', () => {
+    const resume = 'Built data pipelines with Kafka and Terraform, in Python.'
+
+    async function openImport() {
+      await userEvent.click(await screen.findByText('Import skills from your resume'))
+    }
+
+    it('suggests only the skills that are new, and adds them to the profile', async () => {
+      const { calls } = mockApi({
+        'GET /auth/me': () => me,
+        'POST /ai/profile-skills': () => ({
+          skills: ['Python', 'Kafka', 'Terraform'],
+          provider: 'heuristic',
+        }),
+        'PATCH /auth/me': ({ body }) => ({ ...me, ...(body as object) }),
+      })
+      renderWithProviders(<ProfilePage />)
+      await openImport()
+      const find = screen.getByRole('button', { name: 'Find skills' })
+      expect(find).toBeDisabled() // nothing pasted yet
+
+      await userEvent.type(screen.getByLabelText('Resume text'), resume)
+      await userEvent.click(find)
+
+      // Python is already in the profile, so only the other two are offered
+      expect(await screen.findByText(/Found 2 new skills/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Add Python from resume' })).not.toBeInTheDocument()
+      expect(calls.find((c) => c.path === '/ai/profile-skills')?.body).toEqual({ text: resume })
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add Kafka from resume' }))
+      expect(screen.getByRole('button', { name: 'Remove Kafka' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+
+      expect(await screen.findByText('Saved.')).toBeInTheDocument()
+      expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+        full_name: 'Alice',
+        skills: ['Python', 'Kafka', 'Terraform'],
+      })
+    })
+
+    it('says so when nothing is recognised', async () => {
+      mockApi({
+        'GET /auth/me': () => me,
+        'POST /ai/profile-skills': () => ({ skills: [], provider: 'heuristic' }),
+      })
+      renderWithProviders(<ProfilePage />)
+      await openImport()
+
+      await userEvent.type(screen.getByLabelText('Resume text'), 'I enjoy long walks on the beach.')
+      await userEvent.click(screen.getByRole('button', { name: 'Find skills' }))
+
+      expect(await screen.findByText('No known technologies were found in this text.')).toBeInTheDocument()
+    })
+
+    it('says so when everything found is already in the profile', async () => {
+      mockApi({
+        'GET /auth/me': () => me,
+        'POST /ai/profile-skills': () => ({ skills: ['python'], provider: 'heuristic' }),
+      })
+      renderWithProviders(<ProfilePage />)
+      await openImport()
+
+      await userEvent.type(screen.getByLabelText('Resume text'), resume)
+      await userEvent.click(screen.getByRole('button', { name: 'Find skills' }))
+
+      expect(await screen.findByText('Everything found is already in your profile.')).toBeInTheDocument()
+    })
+
+    it('shows why the lookup failed', async () => {
+      mockApi({
+        'GET /auth/me': () => me,
+        'POST /ai/profile-skills': () => errorResponse(429, 'Too many AI requests, try again later'),
+      })
+      renderWithProviders(<ProfilePage />)
+      await openImport()
+
+      await userEvent.type(screen.getByLabelText('Resume text'), resume)
+      await userEvent.click(screen.getByRole('button', { name: 'Find skills' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many AI requests')
+    })
   })
 })
 

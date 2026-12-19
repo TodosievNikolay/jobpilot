@@ -1,10 +1,14 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { saveBlob } from '../lib/download'
+import { addDays, localDate } from '../lib/format'
 import type { Vacancy, VacancyDetail } from '../lib/types'
 import { errorResponse, mockApi } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
 import { BoardPage } from './BoardPage'
+
+vi.mock('../lib/download', () => ({ saveBlob: vi.fn() }))
 
 afterEach(() => vi.unstubAllGlobals())
 beforeEach(() => localStorage.setItem('jobpilot.token', 'tok'))
@@ -24,6 +28,7 @@ function vacancy(overrides: Partial<Vacancy>): Vacancy {
     salary_max: null,
     currency: 'USD',
     applied_at: null,
+    follow_up_at: null,
     match_score: null,
     analysis: null,
     created_at: '2026-12-01T00:00:00Z',
@@ -196,5 +201,196 @@ describe('BoardPage', () => {
     await userEvent.keyboard('{Escape}')
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('follow-ups', () => {
+  const today = localDate()
+
+  it('lists what is due and lets the user snooze it', async () => {
+    const overdue = vacancy({
+      id: 5,
+      title: 'Overdue role',
+      company: 'Initech',
+      status: 'applied',
+      follow_up_at: addDays(today, -2),
+    })
+    let reminders = [overdue]
+    const { calls } = mockApi({
+      'GET /vacancies': () => page([overdue]),
+      'GET /vacancies/reminders': () => reminders,
+      'PATCH /vacancies/5': ({ body }) => {
+        reminders = []
+        return { ...overdue, ...(body as object), history: [] }
+      },
+    })
+    renderWithProviders(<BoardPage />)
+
+    const panel = await screen.findByRole('region', { name: 'Follow-ups' })
+    expect(within(panel).getByText('Overdue role')).toBeInTheDocument()
+    expect(within(panel).getByText('Overdue by 2d')).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/vacancies/reminders')).toBeDefined()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Snooze Overdue role for 3 days' }))
+
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ follow_up_at: addDays(today, 3) })
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Follow-ups' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('clears the date when a follow-up is marked as done', async () => {
+    const due = vacancy({ id: 6, title: 'Due role', status: 'interview', follow_up_at: today })
+    const { calls } = mockApi({
+      'GET /vacancies': () => page([due]),
+      'GET /vacancies/reminders': () => [due],
+      'PATCH /vacancies/6': () => ({ ...due, follow_up_at: null, history: [] }),
+    })
+    renderWithProviders(<BoardPage />)
+    const panel = await screen.findByRole('region', { name: 'Follow-ups' })
+    expect(within(panel).getByText('Follow up today')).toBeInTheDocument()
+
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Mark the follow-up for Due role as done' }),
+    )
+
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ follow_up_at: null }),
+    )
+  })
+
+  it('shows nothing when no follow-up is due, or when the reminders cannot be loaded', async () => {
+    mockApi({ 'GET /vacancies': () => page(items) }) // no reminders route: the request fails
+    renderWithProviders(<BoardPage />)
+
+    await screen.findByText('Python Developer')
+
+    expect(screen.queryByRole('region', { name: 'Follow-ups' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('marks active cards, and ignores a stale date on a closed one', async () => {
+    mockApi({
+      'GET /vacancies': () =>
+        page([
+          vacancy({ id: 1, title: 'Active one', status: 'applied', follow_up_at: addDays(today, 1) }),
+          vacancy({ id: 2, title: 'Closed one', status: 'rejected', follow_up_at: addDays(today, 1) }),
+        ]),
+      'GET /vacancies/reminders': () => [],
+    })
+    renderWithProviders(<BoardPage />)
+
+    expect(await within(column('Applied')).findByText('Follow up tomorrow')).toBeInTheDocument()
+    expect(within(column('Rejected')).getByText('Closed one')).toBeInTheDocument()
+    expect(within(column('Rejected')).queryByText('Follow up tomorrow')).not.toBeInTheDocument()
+  })
+})
+
+describe('follow-up date in the dialog', () => {
+  const detail = (overrides: Partial<Vacancy> = {}): VacancyDetail => ({
+    ...vacancy({ id: 1, ...overrides }),
+    history: [],
+  })
+
+  async function openAndSave(change: () => Promise<void> | void) {
+    await userEvent.click(await screen.findByRole('button', { name: 'Python Developer' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByLabelText('Follow up on')
+    await change()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  }
+
+  const routes = (stored: VacancyDetail) => ({
+    'GET /vacancies': () => page([stored]),
+    'GET /vacancies/reminders': () => [],
+    'GET /vacancies/1': () => stored,
+    'PATCH /vacancies/1': () => stored,
+  })
+
+  it('does not send the date when only the status changed, so the server can schedule it', async () => {
+    const { calls } = mockApi(routes(detail()))
+    renderWithProviders(<BoardPage />)
+
+    await openAndSave(() =>
+      userEvent.selectOptions(within(screen.getByRole('dialog')).getByLabelText('Status'), 'applied'),
+    )
+
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const body = calls.find((c) => c.method === 'PATCH')?.body as Record<string, unknown>
+    expect(body.status).toBe('applied')
+    expect(body).not.toHaveProperty('follow_up_at')
+  })
+
+  it('sends the date the user chose', async () => {
+    const { calls } = mockApi(routes(detail({ status: 'applied', follow_up_at: '2026-12-30' })))
+    renderWithProviders(<BoardPage />)
+
+    await openAndSave(() => {
+      fireEvent.change(screen.getByLabelText('Follow up on'), { target: { value: '2027-01-15' } })
+    })
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ follow_up_at: '2027-01-15' })
+  })
+
+  it('treats an emptied date field as "no reminder"', async () => {
+    const { calls } = mockApi(routes(detail({ status: 'applied', follow_up_at: '2026-12-30' })))
+    renderWithProviders(<BoardPage />)
+
+    await openAndSave(() => {
+      fireEvent.change(screen.getByLabelText('Follow up on'), { target: { value: '' } })
+    })
+
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ follow_up_at: null })
+  })
+
+  it('shows the stored dates and sends the applied date', async () => {
+    const { calls } = mockApi(
+      routes(detail({ status: 'applied', applied_at: '2026-12-10', follow_up_at: '2026-12-17' })),
+    )
+    renderWithProviders(<BoardPage />)
+
+    await openAndSave(() => {
+      expect(screen.getByLabelText('Applied on')).toHaveValue('2026-12-10')
+      expect(screen.getByLabelText('Follow up on')).toHaveValue('2026-12-17')
+    })
+
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ applied_at: '2026-12-10' })
+  })
+})
+
+describe('export', () => {
+  beforeEach(() => vi.mocked(saveBlob).mockClear())
+
+  it('downloads the vacancies as a CSV file', async () => {
+    mockApi({
+      'GET /vacancies': () => page(items),
+      'GET /vacancies/reminders': () => [],
+      'GET /vacancies/export.csv': () =>
+        new Response('id,title\r\n1,Python Developer', { headers: { 'Content-Type': 'text/csv' } }),
+    })
+    renderWithProviders(<BoardPage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Export CSV' }))
+
+    await vi.waitFor(() => expect(saveBlob).toHaveBeenCalledOnce())
+    const [blob, filename] = vi.mocked(saveBlob).mock.calls[0]!
+    expect(filename).toBe('jobpilot-vacancies.csv')
+    expect(await blob.text()).toContain('Python Developer')
+  })
+
+  it('reports a failed export instead of failing silently', async () => {
+    mockApi({
+      'GET /vacancies': () => page(items),
+      'GET /vacancies/reminders': () => [],
+      'GET /vacancies/export.csv': () => errorResponse(500, 'Boom'),
+    })
+    renderWithProviders(<BoardPage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Export CSV' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not export: Boom')
+    expect(saveBlob).not.toHaveBeenCalled()
   })
 })

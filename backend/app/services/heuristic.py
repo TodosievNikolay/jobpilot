@@ -6,7 +6,7 @@ skills listed as optional are not counted as mandatory.
 
 import re
 
-from app.schemas.analysis import Seniority, SkillExtraction
+from app.schemas.analysis import ExtractionKind, Seniority, SkillExtraction
 from app.services.skills import find_skills
 
 _BULLET = re.compile(r"^\s*(?:[*\-•–—·▪]|\d+[.)])\s+")
@@ -135,5 +135,6 @@ def extract_skills(text: str) -> SkillExtraction:
 class HeuristicExtractor:
     name = "heuristic"
 
-    async def extract(self, text: str) -> SkillExtraction:
+    async def extract(self, text: str, kind: ExtractionKind = "vacancy") -> SkillExtraction:
+        # The keyword catalog works the same on a resume; the caller merges both lists.
         return extract_skills(text)

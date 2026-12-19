@@ -1,5 +1,6 @@
 import type {
   Analysis,
+  ProfileSkills,
   Stats,
   User,
   Vacancy,
@@ -50,6 +51,8 @@ interface Options {
   json?: unknown
   form?: Record<string, string>
   query?: Query
+  /** Return the raw response body (a file) instead of parsing JSON. */
+  blob?: boolean
 }
 
 function buildQuery(query?: Query): string {
@@ -102,6 +105,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
   }
 
   if (response.status === 204) return undefined as T
+  if (options.blob) return (await response.blob()) as T
   return (await response.json()) as T
 }
 
@@ -129,6 +133,9 @@ export const api = {
     request<VacancyPage>('/vacancies', {
       query: { page_size: 200, q: filters.q, remote: filters.remote || undefined },
     }),
+  /** Active applications whose follow-up is due on or before `until` (YYYY-MM-DD). */
+  reminders: (until: string) => request<Vacancy[]>('/vacancies/reminders', { query: { until } }),
+  exportVacancies: () => request<Blob>('/vacancies/export.csv', { blob: true }),
   getVacancy: (id: number) => request<VacancyDetail>(`/vacancies/${id}`),
   createVacancy: (input: VacancyInput) =>
     request<VacancyDetail>('/vacancies', { method: 'POST', json: input }),
@@ -139,6 +146,8 @@ export const api = {
 
   analyzeText: (description: string) =>
     request<Analysis>('/ai/analyze', { method: 'POST', json: { description } }),
+  skillsFromResume: (text: string) =>
+    request<ProfileSkills>('/ai/profile-skills', { method: 'POST', json: { text } }),
   stats: () => request<Stats>('/stats'),
 }
 

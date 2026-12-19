@@ -36,6 +36,7 @@ class FakeExtractor:
 
     def __init__(self, result: SkillExtraction | None = None, error: Exception | None = None):
         self.calls = 0
+        self.kinds: list[str] = []
         self.error = error
         self.result = result or SkillExtraction(
             required_skills=["Python", "FastAPI", "PostgreSQL"],
@@ -46,8 +47,9 @@ class FakeExtractor:
             provider="fake",
         )
 
-    async def extract(self, text: str) -> SkillExtraction:
+    async def extract(self, text: str, kind: str = "vacancy") -> SkillExtraction:
         self.calls += 1
+        self.kinds.append(kind)
         if self.error:
             raise self.error
         return self.result

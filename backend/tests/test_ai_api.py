@@ -137,6 +137,41 @@ async def test_extraction_is_shared_between_users_but_scores_are_not(
     assert (a["match_score"], b["match_score"]) == (100, 0)
 
 
+RESUME = (
+    "Junior backend developer. Built REST APIs with Python, FastAPI and PostgreSQL, "
+    "containerised them with Docker and kept the code in Git. Some React on the side."
+)
+
+
+async def test_resume_skills_are_suggested_but_not_saved(client, auth):
+    response = await client.post("/api/ai/profile-skills", headers=auth, json={"text": RESUME})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "heuristic"
+    assert {"Python", "FastAPI", "PostgreSQL", "Docker", "Git", "React"} <= set(body["skills"])
+    assert (await client.get("/api/auth/me", headers=auth)).json()["skills"] == []
+
+
+async def test_resume_mode_merges_both_lists_and_is_never_cached(client, auth, fake_extractor):
+    body = {"text": RESUME}
+
+    first = await client.post("/api/ai/profile-skills", headers=auth, json=body)
+    second = await client.post("/api/ai/profile-skills", headers=auth, json=body)
+
+    assert first.json()["skills"] == ["Python", "FastAPI", "PostgreSQL", "Redis"]
+    assert first.json() == second.json()
+    assert fake_extractor.kinds == ["resume", "resume"]  # a resume is personal data: no cache
+
+
+async def test_resume_endpoint_validates_input_and_requires_login(client, auth):
+    url = "/api/ai/profile-skills"
+    assert (await client.post(url, headers=auth, json={"text": "short"})).status_code == 422
+    too_long = {"text": "x" * 20_001}
+    assert (await client.post(url, headers=auth, json=too_long)).status_code == 422
+    assert (await client.post(url, json={"text": RESUME})).status_code == 401
+
+
 async def test_extractor_result_object_is_not_mutated_by_analysis(client, auth, fake_extractor):
     before = fake_extractor.result.model_copy(deep=True)
     await client.post("/api/ai/analyze", headers=auth, json={"description": "text " * 10})

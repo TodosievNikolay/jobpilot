@@ -7,7 +7,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.schemas.analysis import SkillExtraction, VacancyAnalysis
+from app.schemas.analysis import ExtractionKind, ProfileSkills, SkillExtraction, VacancyAnalysis
 from app.services.cache import Cache
 from app.services.llm import FALLBACK_PROVIDER, build_extractor
 from app.services.skills import normalize_list, skill_key
@@ -19,7 +19,7 @@ NICE_WEIGHT = 1
 class SkillExtractor(Protocol):
     name: str
 
-    async def extract(self, text: str) -> SkillExtraction: ...
+    async def extract(self, text: str, kind: ExtractionKind = "vacancy") -> SkillExtraction: ...
 
 
 def build_analysis(extraction: SkillExtraction, user_skills: list[str]) -> VacancyAnalysis:
@@ -74,6 +74,12 @@ class AnalysisService:
 
     async def analyze(self, description: str, user_skills: list[str]) -> VacancyAnalysis:
         return build_analysis(await self.extract(description), user_skills)
+
+    async def resume_skills(self, resume: str) -> ProfileSkills:
+        """Skills a resume mentions. Deliberately not cached: a resume is personal data."""
+        extraction = await self._extractor.extract(resume.strip(), "resume")
+        skills = normalize_list([*extraction.required_skills, *extraction.nice_to_have_skills])
+        return ProfileSkills(skills=skills, provider=extraction.provider)
 
     async def aclose(self) -> None:
         close = getattr(self._extractor, "aclose", None)

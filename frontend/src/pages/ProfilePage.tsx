@@ -19,6 +19,92 @@ const SUGGESTIONS = [
   'REST API',
 ]
 
+const MIN_RESUME_CHARS = 20
+
+/** Paste a resume, get skill suggestions. The text is analysed on request and never stored. */
+function ResumeImport({ skills, onAdd }: { skills: string[]; onAdd: (found: string[]) => void }) {
+  const [text, setText] = useState('')
+  const find = useMutation({ mutationFn: () => api.skillsFromResume(text) })
+
+  const have = new Set(skills.map((s) => s.toLowerCase()))
+  const fresh = (find.data?.skills ?? []).filter((s) => !have.has(s.toLowerCase()))
+
+  return (
+    <details className="resume-import">
+      <summary>Import skills from your resume</summary>
+      <div className="stack">
+        <label>
+          Resume text
+          <textarea
+            rows={7}
+            maxLength={20000}
+            placeholder="Paste the text of your resume or CV"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              find.reset()
+            }}
+          />
+        </label>
+        <p className="muted small">
+          The text is analysed once and not saved. When an AI provider is configured, it is sent
+          there for the analysis.
+        </p>
+        <div className="row">
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={text.trim().length < MIN_RESUME_CHARS || find.isPending}
+            onClick={() => find.mutate()}
+          >
+            {find.isPending ? 'Looking…' : 'Find skills'}
+          </button>
+        </div>
+
+        {find.isError && (
+          <p role="alert" className="error">
+            {find.error.message}
+          </p>
+        )}
+        {find.isSuccess && fresh.length === 0 && (
+          <p role="status" className="muted">
+            {find.data.skills.length === 0
+              ? 'No known technologies were found in this text.'
+              : 'Everything found is already in your profile.'}
+          </p>
+        )}
+        {fresh.length > 0 && (
+          <div className="stack">
+            <p role="status" className="small">
+              Found {fresh.length} new {fresh.length === 1 ? 'skill' : 'skills'}
+              <span className="muted"> (via {find.data?.provider})</span>
+            </p>
+            <ul className="chips">
+              {fresh.map((skill) => (
+                <li key={skill}>
+                  <button
+                    type="button"
+                    className="chip suggestion"
+                    aria-label={`Add ${skill} from resume`}
+                    onClick={() => onAdd([skill])}
+                  >
+                    + {skill}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="row">
+              <button type="button" className="btn secondary" onClick={() => onAdd(fresh)}>
+                Add all ({fresh.length})
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}
+
 export function ProfilePage() {
   const { user } = useAuth()
   // The form is keyed by the user so it is initialised once, from the loaded profile.
@@ -49,6 +135,14 @@ function ProfileForm({ user }: { user: User }) {
 
   const removeSkill = (skill: string) => {
     setSkills(skills.filter((s) => s !== skill))
+    save.reset()
+  }
+
+  const addSkills = (found: string[]) => {
+    const known = new Set(skills.map((s) => s.toLowerCase()))
+    const fresh = found.filter((s) => !known.has(s.toLowerCase()))
+    if (fresh.length === 0) return
+    setSkills([...skills, ...fresh])
     save.reset()
   }
 
@@ -126,6 +220,8 @@ function ProfileForm({ user }: { user: User }) {
           </div>
         )}
       </fieldset>
+
+      <ResumeImport skills={skills} onAdd={addSkills} />
 
       {save.isError && (
         <p role="alert" className="error">

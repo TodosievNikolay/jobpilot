@@ -31,7 +31,10 @@ def _status_column(**kwargs):
 
 class Vacancy(Base):
     __tablename__ = "vacancies"
-    __table_args__ = (Index("ix_vacancies_owner_id_status", "owner_id", "status"),)
+    __table_args__ = (
+        Index("ix_vacancies_owner_id_status", "owner_id", "status"),
+        Index("ix_vacancies_owner_id_follow_up_at", "owner_id", "follow_up_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -49,6 +52,8 @@ class Vacancy(Base):
     salary_max: Mapped[int | None] = mapped_column(Integer, default=None)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     applied_at: Mapped[dt.date | None] = mapped_column(Date, default=None)
+    # When to nudge the recruiter; see services/followups.py for how it is scheduled.
+    follow_up_at: Mapped[dt.date | None] = mapped_column(Date, default=None)
 
     # Result of the last AI analysis; match_score is duplicated into its own column so it
     # can be filtered and sorted in SQL.

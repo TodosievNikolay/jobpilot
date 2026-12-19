@@ -63,6 +63,26 @@ describe('request handling', () => {
     expect((error as ApiError).message).toMatch(/cannot reach the server/i)
   })
 
+  it('asks for reminders up to a date chosen by the browser', async () => {
+    const { fetchMock } = mockApi({ 'GET /vacancies/reminders': () => [] })
+    await api.reminders('2026-12-22')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/vacancies/reminders?until=2026-12-22')
+  })
+
+  it('downloads the export as a file, not as JSON', async () => {
+    tokenStore.set('abc')
+    const { fetchMock } = mockApi({
+      'GET /vacancies/export.csv': () =>
+        new Response('id,title\r\n1,Python', { headers: { 'Content-Type': 'text/csv' } }),
+    })
+
+    const blob = await api.exportVacancies()
+
+    expect(await blob.text()).toContain('1,Python')
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer abc') // still authenticated
+  })
+
   it('returns undefined for 204 responses', async () => {
     mockApi({ 'DELETE /vacancies/3': () => undefined })
     await expect(api.deleteVacancy(3)).resolves.toBeUndefined()

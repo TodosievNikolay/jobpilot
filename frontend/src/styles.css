@@ -198,6 +198,25 @@ legend { font-weight: 600; padding: 0 0.3rem; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); }
 
+/* ---- follow-ups ---- */
+.btn.small { padding: 0.2rem 0.55rem; font-size: 0.8rem; }
+.reminders { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--warn); border-radius: var(--radius); padding: 0.6rem 0.9rem; margin-bottom: 1rem; }
+.reminders-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.reminders ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.reminders li { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.reminders li:first-child { border-top: 0; }
+.tag.due { font-weight: 600; }
+.tag.due.overdue { background: var(--bad-bg); color: var(--bad); }
+.tag.due.today { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.tag.due.soon { color: var(--warn); }
+
+/* ---- resume import ---- */
+.stack { display: grid; gap: 0.6rem; }
+.resume-import { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.9rem; }
+.resume-import summary { cursor: pointer; font-weight: 600; }
+.resume-import[open] summary { margin-bottom: 0.6rem; }
+.resume-import .chips li { display: inline-flex; }
+
 @media (max-width: 720px) {
   .topbar { flex-wrap: wrap; gap: 0.5rem; }
   .grid-2 { grid-template-columns: 1fr; }

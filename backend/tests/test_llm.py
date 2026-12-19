@@ -74,6 +74,26 @@ async def test_extractor_sends_a_schema_constrained_request():
     assert result.required_skills == ["Postgres", "Python"]  # normalised later, in build_analysis
 
 
+async def test_resume_mode_has_its_own_prompt_and_fence():
+    client = StubClient(reply(GOOD))
+
+    await AnthropicExtractor(client, "m").extract("I know Python", "resume")
+
+    request = client.requests[0]
+    content = request["messages"][0]["content"]
+    assert content == "<resume>\nI know Python\n</resume>"
+    assert "resume" in request["system"]
+    assert "untrusted" in request["system"]
+    assert request["output_config"]["format"]["schema"] == EXTRACTION_SCHEMA
+
+
+async def test_resilient_extractor_falls_back_for_resumes_too():
+    extractor = ResilientExtractor(Failing(ExtractionError("down")), HeuristicExtractor())
+    result = await extractor.extract("I work with Python and Django.", "resume")
+    assert result.provider == "heuristic-fallback"
+    assert {"Python", "Django"} <= set(result.required_skills)
+
+
 async def test_extractor_truncates_huge_inputs():
     client = StubClient(reply(GOOD))
     await AnthropicExtractor(client, "m").extract("x" * 100_000)
@@ -103,7 +123,7 @@ class Failing:
     def __init__(self, error: Exception):
         self.error = error
 
-    async def extract(self, text: str) -> SkillExtraction:
+    async def extract(self, text: str, kind: str = "vacancy") -> SkillExtraction:
         raise self.error
 
     async def aclose(self):

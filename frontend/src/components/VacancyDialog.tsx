@@ -23,6 +23,8 @@ interface FormState {
   salaryMin: string
   salaryMax: string
   currency: string
+  appliedAt: string
+  followUpAt: string
 }
 
 function toForm(vacancy: VacancyDetail | null, status: Status): FormState {
@@ -38,12 +40,20 @@ function toForm(vacancy: VacancyDetail | null, status: Status): FormState {
     salaryMin: vacancy?.salary_min?.toString() ?? '',
     salaryMax: vacancy?.salary_max?.toString() ?? '',
     currency: vacancy?.currency ?? 'USD',
+    appliedAt: vacancy?.applied_at ?? '',
+    followUpAt: vacancy?.follow_up_at ?? '',
   }
 }
 
-function toPayload(form: FormState): VacancyInput {
+function toPayload(form: FormState, initial: VacancyDetail | null): VacancyInput {
   const number = (text: string) => (text.trim() === '' ? null : Number(text))
+  // Send the follow-up date only when the user touched it: an explicit value (even an empty
+  // one) switches off the server's automatic scheduling, which should still happen when the
+  // status alone is changed here.
+  const followUpChanged = form.followUpAt !== (initial?.follow_up_at ?? '')
   return {
+    ...(followUpChanged ? { follow_up_at: form.followUpAt || null } : {}),
+    applied_at: form.appliedAt || null,
     title: form.title.trim(),
     company: form.company.trim(),
     location: form.location.trim() || null,
@@ -130,6 +140,7 @@ function VacancyForm({
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['vacancies'] }),
+      queryClient.invalidateQueries({ queryKey: ['reminders'] }),
       queryClient.invalidateQueries({ queryKey: ['stats'] }),
       initial ? queryClient.invalidateQueries({ queryKey: ['vacancy', initial.id] }) : null,
     ])
@@ -137,7 +148,7 @@ function VacancyForm({
 
   const save = useMutation({
     mutationFn: () => {
-      const payload = toPayload(form)
+      const payload = toPayload(form, initial)
       return initial ? api.updateVacancy(initial.id, payload) : api.createVacancy(payload)
     },
     onSuccess: async () => {
@@ -150,7 +161,7 @@ function VacancyForm({
   const analyze = useMutation({
     mutationFn: async () => {
       if (!initial) throw new Error('Save the vacancy before analysing it')
-      await api.updateVacancy(initial.id, toPayload(form))
+      await api.updateVacancy(initial.id, toPayload(form, initial))
       return api.analyzeVacancy(initial.id)
     },
     onSuccess: refresh,
@@ -201,6 +212,19 @@ function VacancyForm({
         <label className="span-2">
           Link to the posting
           <input type="url" placeholder="https://" value={form.url} onChange={(e) => set('url', e.target.value)} />
+        </label>
+        <label>
+          Applied on
+          <input type="date" value={form.appliedAt} onChange={(e) => set('appliedAt', e.target.value)} />
+        </label>
+        <label>
+          Follow up on
+          <input
+            type="date"
+            value={form.followUpAt}
+            title="Filled in automatically a week after you apply; clear it for no reminder"
+            onChange={(e) => set('followUpAt', e.target.value)}
+          />
         </label>
         <label>
           Salary from

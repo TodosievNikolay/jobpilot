@@ -46,6 +46,7 @@ export interface Vacancy {
   salary_max: number | null
   currency: string
   applied_at: string | null
+  follow_up_at: string | null
   match_score: number | null
   analysis: Analysis | null
   created_at: string
@@ -83,6 +84,14 @@ export interface VacancyInput {
   salary_min: number | null
   salary_max: number | null
   currency: string
+  applied_at: string | null
+  /** Left out when unchanged, so the server can still schedule it when a card is moved. */
+  follow_up_at?: string | null
+}
+
+export interface ProfileSkills {
+  skills: string[]
+  provider: string
 }
 
 export interface SkillCount {

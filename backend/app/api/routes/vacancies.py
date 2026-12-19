@@ -22,10 +22,14 @@ from app.schemas.vacancy import (
     VacancyRead,
     VacancyUpdate,
 )
+from app.services.export import vacancies_to_csv
+from app.services.followups import ACTIVE_STATUSES, apply_follow_up_rules, today
 
 router = APIRouter(prefix="/vacancies", tags=["vacancies"])
 
-SortField = Literal["created_at", "updated_at", "title", "company", "match_score", "salary_max"]
+SortField = Literal[
+    "created_at", "updated_at", "title", "company", "match_score", "salary_max", "follow_up_at"
+]
 _SORT_COLUMNS = {
     "created_at": Vacancy.created_at,
     "updated_at": Vacancy.updated_at,
@@ -33,7 +37,10 @@ _SORT_COLUMNS = {
     "company": Vacancy.company,
     "match_score": Vacancy.match_score,
     "salary_max": Vacancy.salary_max,
+    "follow_up_at": Vacancy.follow_up_at,
 }
+REMINDER_WINDOW_DAYS = 3
+REMINDER_LIMIT = 50
 
 
 def _escape_like(value: str) -> str:
@@ -106,13 +113,60 @@ async def list_vacancies(
     )
 
 
+# The two fixed paths below must stay above "/{vacancy_id}", or they would be read as an id.
+
+
+@router.get("/reminders", response_model=list[VacancyRead])
+async def list_reminders(
+    session: SessionDep,
+    user: CurrentUser,
+    until: Annotated[
+        dt.date | None,
+        Query(description="Include follow-ups due up to this date; default: three days from now"),
+    ] = None,
+) -> list[Vacancy]:
+    """Applications that need a nudge, most overdue first.
+
+    The client passes `until` computed from its own calendar day, so "today" is right for
+    the user's time zone rather than the server's.
+    """
+    horizon = until or today() + dt.timedelta(days=REMINDER_WINDOW_DAYS)
+    rows = await session.scalars(
+        select(Vacancy)
+        .where(
+            Vacancy.owner_id == user.id,
+            Vacancy.status.in_(ACTIVE_STATUSES),
+            Vacancy.follow_up_at.is_not(None),
+            Vacancy.follow_up_at <= horizon,
+        )
+        .order_by(Vacancy.follow_up_at, Vacancy.id)
+        .limit(REMINDER_LIMIT)
+    )
+    return list(rows)
+
+
+@router.get("/export.csv")
+async def export_vacancies(session: SessionDep, user: CurrentUser) -> Response:
+    rows = await session.scalars(
+        select(Vacancy).where(Vacancy.owner_id == user.id).order_by(Vacancy.created_at, Vacancy.id)
+    )
+    return Response(
+        content=vacancies_to_csv(rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="jobpilot-vacancies.csv"'},
+    )
+
+
 @router.post("", response_model=VacancyDetail, status_code=status.HTTP_201_CREATED)
 async def create_vacancy(
     payload: VacancyCreate, session: SessionDep, user: CurrentUser, cache: CacheDep
 ) -> VacancyDetail:
     vacancy = Vacancy(**payload.model_dump(), owner_id=user.id)
     if vacancy.status != VacancyStatus.WISHLIST and vacancy.applied_at is None:
-        vacancy.applied_at = dt.datetime.now(dt.UTC).date()
+        vacancy.applied_at = today()
+    apply_follow_up_rules(
+        vacancy, status_changed=True, follow_up_given="follow_up_at" in payload.model_fields_set
+    )
     session.add(vacancy)
     await session.flush()
     session.add(StatusChange(vacancy_id=vacancy.id, from_status=None, to_status=vacancy.status))
@@ -152,12 +206,16 @@ async def update_vacancy(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "salary_min must not exceed salary_max"
         )
 
-    if vacancy.status != old_status:
+    status_changed = vacancy.status != old_status
+    if status_changed:
         session.add(
             StatusChange(vacancy_id=vacancy.id, from_status=old_status, to_status=vacancy.status)
         )
         if vacancy.status != VacancyStatus.WISHLIST and vacancy.applied_at is None:
-            vacancy.applied_at = dt.datetime.now(dt.UTC).date()
+            vacancy.applied_at = today()
+    apply_follow_up_rules(
+        vacancy, status_changed=status_changed, follow_up_given="follow_up_at" in changes
+    )
 
     if vacancy.description != old_description:  # the stored analysis no longer matches
         vacancy.analysis = None
