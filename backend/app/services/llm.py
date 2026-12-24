@@ -1,5 +1,6 @@
 """LLM-backed skill extraction (Anthropic) with a safe fallback to the heuristic extractor."""
 
+import html
 import json
 import logging
 
@@ -79,6 +80,8 @@ class AnthropicExtractor:
 
     async def extract(self, text: str, kind: ExtractionKind = "vacancy") -> SkillExtraction:
         system, tag = _PROMPTS[kind]
+        # Escaped, so the text cannot close its own tag and continue as instructions.
+        fenced = html.escape(text[:MAX_INPUT_CHARS], quote=False)
         response = await self._client.messages.create(
             model=self._model,
             # Thinking tokens count towards max_tokens, so leave room even at low effort.
@@ -88,7 +91,7 @@ class AnthropicExtractor:
                 "effort": "low",
                 "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA},
             },
-            messages=[{"role": "user", "content": f"<{tag}>\n{text[:MAX_INPUT_CHARS]}\n</{tag}>"}],
+            messages=[{"role": "user", "content": f"<{tag}>\n{fenced}\n</{tag}>"}],
         )
         if response.stop_reason == "refusal":
             raise ExtractionError("the model declined to process this text")
