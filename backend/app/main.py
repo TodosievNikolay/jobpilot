@@ -12,6 +12,7 @@ from app.db.base import Base
 from app.db.session import create_engine
 from app.services.analysis import build_analysis_service
 from app.services.cache import build_cache
+from app.services.letters import build_letter_service
 
 log = logging.getLogger("jobpilot")
 
@@ -31,11 +32,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cache = await build_cache(settings)
         app.state.cache = cache
         app.state.analysis = build_analysis_service(settings, cache)
+        app.state.letters = build_letter_service(settings)
         log.info("Started: cache=%s, environment=%s", cache.backend, settings.environment)
         try:
             yield
         finally:
             await app.state.analysis.aclose()
+            await app.state.letters.aclose()
             await cache.close()
             await engine.dispose()
 

@@ -1,5 +1,7 @@
+import { readEvents } from './sse'
 import type {
   Analysis,
+  CoverLetterInput,
   ProfileSkills,
   Stats,
   User,
@@ -53,6 +55,7 @@ interface Options {
   query?: Query
   /** Return the raw response body (a file) instead of parsing JSON. */
   blob?: boolean
+  signal?: AbortSignal
 }
 
 function buildQuery(query?: Query): string {
@@ -64,7 +67,8 @@ function buildQuery(query?: Query): string {
   return text ? `?${text}` : ''
 }
 
-async function request<T>(path: string, options: Options = {}): Promise<T> {
+/** Sends the request and turns every failure into an `ApiError`. */
+async function send(path: string, options: Options = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
@@ -83,8 +87,10 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
       method: options.method ?? 'GET',
       headers,
       body,
+      signal: options.signal,
     })
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw error // the caller stopped it: not a network problem
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.')
   }
 
@@ -103,10 +109,41 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     }
     throw new ApiError(response.status, formatDetail(detail, response.statusText || 'Request failed'))
   }
+  return response
+}
 
+async function request<T>(path: string, options: Options = {}): Promise<T> {
+  const response = await send(path, options)
   if (response.status === 204) return undefined as T
   if (options.blob) return (await response.blob()) as T
   return (await response.json()) as T
+}
+
+/**
+ * Streams a cover letter and resolves with the name of what wrote it. `onText` gets the whole
+ * text so far, because the server may start over (when the AI fails half-way).
+ */
+async function writeCoverLetter(
+  input: CoverLetterInput,
+  { signal, onText }: { signal: AbortSignal; onText: (text: string) => void },
+): Promise<string> {
+  const response = await send('/ai/cover-letter', { method: 'POST', json: input, signal })
+  const lost = new ApiError(0, 'The connection was lost before the letter was finished.')
+  if (!response.body) throw lost
+  let text = ''
+  try {
+    for await (const { event, data } of readEvents(response.body)) {
+      const payload = JSON.parse(data) as { text?: string; provider?: string }
+      if (event === 'done') return payload.provider ?? ''
+      if (event === 'restart') text = ''
+      if (event === 'delta') text += payload.text ?? ''
+      onText(text)
+    }
+  } catch (error) {
+    if (signal.aborted) throw error
+    throw lost
+  }
+  throw lost // the stream ended without "done"
 }
 
 export interface VacancyFilters {
@@ -126,7 +163,7 @@ export const api = {
       form: { username: email, password },
     }),
   me: () => request<User>('/auth/me'),
-  updateMe: (changes: Partial<Pick<User, 'full_name' | 'skills'>>) =>
+  updateMe: (changes: Partial<Pick<User, 'full_name' | 'skills' | 'about'>>) =>
     request<User>('/auth/me', { method: 'PATCH', json: changes }),
 
   listVacancies: (filters: VacancyFilters = {}) =>
@@ -148,6 +185,7 @@ export const api = {
     request<Analysis>('/ai/analyze', { method: 'POST', json: { description } }),
   skillsFromResume: (text: string) =>
     request<ProfileSkills>('/ai/profile-skills', { method: 'POST', json: { text } }),
+  writeCoverLetter,
   stats: () => request<Stats>('/stats'),
 }
 

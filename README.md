@@ -13,6 +13,10 @@ your funnel in the statistics.
   posting, compares them with your skills and computes a match score (required skills weigh twice as much).
   - With `ANTHROPIC_API_KEY` set, Claude does the extraction through structured outputs (JSON schema).
   - Without a key, or when the API is down, a deterministic keyword analyzer takes over, so the app always works.
+- **Cover letters.** Drafted from the posting and your profile (name, skills and a few lines about yourself), and
+  shown while Claude is still writing. In English, Polish, Ukrainian or Russian; the language of the posting is
+  preselected. You can stop, edit, go back to the previous version and save the letter with the vacancy. Without a
+  key, or when the API fails, a template is filled in instead.
 - **Follow-up reminders.** Moving a vacancy to *Applied* schedules a nudge a week later (never in the past);
   closing it (offer or rejected) clears it. Due follow-ups appear in a panel above the board, where they can be
   snoozed or marked done, and as a chip on the card. The date can also be set by hand.
@@ -83,6 +87,7 @@ backend/app
     ├── heuristic.py    offline extractor (sections, seniority, years)
     ├── llm.py          Claude extractor + fallback wrapper
     ├── analysis.py     extraction cache + match score + skills from a resume
+    ├── letters.py      cover letters: Claude's stream, templates, switching between them
     ├── cache.py        Redis / in-memory cache behind one interface
     ├── followups.py    when a reminder is scheduled or cleared (pure functions)
     ├── export.py       CSV export
@@ -102,6 +107,7 @@ backend/app
 | POST | `/api/vacancies/{id}/analyze` | Analyze the stored description |
 | POST | `/api/ai/analyze` | Analyze pasted text without saving |
 | POST | `/api/ai/profile-skills` | Suggest profile skills from pasted resume text (nothing is stored) |
+| POST | `/api/ai/cover-letter` | Write a cover letter, streamed as server-sent events (nothing is stored) |
 | GET | `/api/stats` | Dashboard numbers (cached) |
 | GET | `/api/health` | Database and cache status |
 
@@ -120,6 +126,13 @@ Interactive documentation: `/docs`.
   prompt-injection attempts), escaped so that it cannot close its own tag, and the output is validated again with
   Pydantic. If the call fails, times out, is refused or returns garbage, the keyword analyzer answers instead and the
   response says so (`provider`). Degraded answers are not cached.
+- **A stream that can start over.** A cover letter is shown while it is being written, but a refusal, a cut-off or a
+  lost connection only turns up at the end. The stream therefore has three events: `delta` (more text), `restart`
+  (forget what you have, a complete letter from the template follows) and `done`. A stream without `done` was
+  cut off, and the browser says so instead of passing off half a letter as a whole one. Closing the dialog or pressing
+  *Stop* hangs up, which also stops the model, and so the bill.
+- **Letters do not make things up.** The prompt allows only facts from the profile, and the template can use nothing
+  else. Still, the note under a letter by Claude asks the user to check it before sending.
 - **No database connection waits for the LLM.** The read transaction ends before the call, so a slow model cannot use
   up the connection pool. The result is saved with a conditional `UPDATE`: if the description was edited in the
   meantime, the API answers 409 instead of storing a score for the old text.
@@ -137,7 +150,7 @@ Interactive documentation: `/docs`.
   was touched).
 - **A resume is personal data.** Resume extraction uses its own prompt, is rate limited like the other AI
   endpoints, is never cached (unlike posting text), and the endpoint stores nothing: the client chooses which
-  suggestions to save to the profile.
+  suggestions to save to the profile. What the user writes under *About you* is stored, because letters need it.
 
 ## Known limitations
 

@@ -210,11 +210,15 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
 .tag.due.today { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
 .tag.due.soon { color: var(--warn); }
 
-/* ---- resume import ---- */
+/* ---- sections that open: resume import, cover letter ---- */
 .stack { display: grid; gap: 0.6rem; }
-.resume-import { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.9rem; }
-.resume-import summary { cursor: pointer; font-weight: 600; }
-.resume-import[open] summary { margin-bottom: 0.6rem; }
+.resume-import, .letter { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.9rem; }
+.resume-import summary, .letter summary { cursor: pointer; font-weight: 600; }
+.resume-import[open] summary, .letter[open] summary { margin-bottom: 0.6rem; }
+.letter .row { flex-wrap: wrap; }
+.letter [role='status'] { min-height: 1.3em; margin: 0; }
+label.inline { display: flex; align-items: center; gap: 0.5rem; }
+.hint { font-weight: 400; }
 .resume-import .chips li { display: inline-flex; }
 
 @media (max-width: 720px) {

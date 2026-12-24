@@ -10,6 +10,7 @@ from app.db.session import get_session
 from app.models import User
 from app.services.analysis import AnalysisService
 from app.services.cache import Cache
+from app.services.letters import LetterService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -26,10 +27,15 @@ def get_analysis_service(request: Request) -> AnalysisService:
     return request.app.state.analysis
 
 
+def get_letter_service(request: Request) -> LetterService:
+    return request.app.state.letters
+
+
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 CacheDep = Annotated[Cache, Depends(get_cache)]
 AnalysisDep = Annotated[AnalysisService, Depends(get_analysis_service)]
+LettersDep = Annotated[LetterService, Depends(get_letter_service)]
 
 
 async def get_current_user(

@@ -6,7 +6,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.models.vacancy import VacancyStatus
 from app.schemas.analysis import VacancyAnalysis
 
-NON_NULLABLE = ("title", "company", "description", "notes", "status", "remote", "currency")
+NON_NULLABLE = (
+    "title",
+    "company",
+    "description",
+    "notes",
+    "cover_letter",
+    "status",
+    "remote",
+    "currency",
+)
 
 
 def _check_url(value: str | None) -> str | None:
@@ -29,6 +38,7 @@ class VacancyBase(BaseModel):
     url: str | None = Field(None, max_length=1000)
     description: str = Field("", max_length=50_000)
     notes: str = Field("", max_length=10_000)
+    cover_letter: str = Field("", max_length=10_000)
     status: VacancyStatus = VacancyStatus.WISHLIST
     remote: bool = False
     salary_min: int | None = Field(None, ge=0)
@@ -66,6 +76,7 @@ class VacancyUpdate(BaseModel):
     url: str | None = Field(None, max_length=1000)
     description: str | None = Field(None, max_length=50_000)
     notes: str | None = Field(None, max_length=10_000)
+    cover_letter: str | None = Field(None, max_length=10_000)
     status: VacancyStatus | None = None
     remote: bool | None = None
     salary_min: int | None = Field(None, ge=0)

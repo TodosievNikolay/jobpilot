@@ -68,6 +68,12 @@ EXTRACTION_SCHEMA = {
 }
 
 
+def fence(tag: str, text: str) -> str:
+    """Wrap untrusted text in a tag, escaped so that it cannot close the tag and go on as
+    instructions."""
+    return f"<{tag}>\n{html.escape(text[:MAX_INPUT_CHARS], quote=False)}\n</{tag}>"
+
+
 class ExtractionError(Exception):
     """The model answered, but not with a usable extraction."""
 
@@ -80,8 +86,6 @@ class AnthropicExtractor:
 
     async def extract(self, text: str, kind: ExtractionKind = "vacancy") -> SkillExtraction:
         system, tag = _PROMPTS[kind]
-        # Escaped, so the text cannot close its own tag and continue as instructions.
-        fenced = html.escape(text[:MAX_INPUT_CHARS], quote=False)
         response = await self._client.messages.create(
             model=self._model,
             # Thinking tokens count towards max_tokens, so leave room even at low effort.
@@ -91,7 +95,7 @@ class AnthropicExtractor:
                 "effort": "low",
                 "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA},
             },
-            messages=[{"role": "user", "content": f"<{tag}>\n{fenced}\n</{tag}>"}],
+            messages=[{"role": "user", "content": fence(tag, text)}],
         )
         if response.stop_reason == "refusal":
             raise ExtractionError("the model declined to process this text")
@@ -130,13 +134,19 @@ class ResilientExtractor:
         await self._primary.aclose()
 
 
-def build_extractor(settings: Settings):
-    heuristic = HeuristicExtractor()
+def build_client(settings: Settings) -> anthropic.AsyncAnthropic | None:
     if not settings.anthropic_api_key:
-        return heuristic
-    client = anthropic.AsyncAnthropic(
+        return None
+    return anthropic.AsyncAnthropic(
         api_key=settings.anthropic_api_key,
         timeout=settings.llm_timeout_seconds,
         max_retries=1,
     )
+
+
+def build_extractor(settings: Settings):
+    heuristic = HeuristicExtractor()
+    client = build_client(settings)
+    if client is None:
+        return heuristic
     return ResilientExtractor(AnthropicExtractor(client, settings.llm_model), heuristic)
