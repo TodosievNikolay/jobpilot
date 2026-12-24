@@ -80,6 +80,9 @@ export function VacancyDialog({ vacancyId, initialStatus = 'wishlist', onClose }
     queryKey: ['vacancy', vacancyId],
     queryFn: () => api.getVacancy(vacancyId as number),
     enabled: vacancyId !== null,
+    // The form copies this once, when it opens. A cached copy could be older than the board (the
+    // card was moved or snoozed since), and saving it would undo that change.
+    gcTime: 0,
   })
 
   useEffect(() => {
@@ -132,6 +135,8 @@ function VacancyForm({
 }) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<FormState>(() => toForm(initial, initialStatus))
+  // What the server had when the form was last in step with it: tells what the user changed.
+  const [baseline, setBaseline] = useState(initial)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -148,7 +153,7 @@ function VacancyForm({
 
   const save = useMutation({
     mutationFn: () => {
-      const payload = toPayload(form, initial)
+      const payload = toPayload(form, baseline)
       return initial ? api.updateVacancy(initial.id, payload) : api.createVacancy(payload)
     },
     onSuccess: async () => {
@@ -161,10 +166,19 @@ function VacancyForm({
   const analyze = useMutation({
     mutationFn: async () => {
       if (!initial) throw new Error('Save the vacancy before analysing it')
-      await api.updateVacancy(initial.id, toPayload(form, initial))
+      const stored = await api.updateVacancy(initial.id, toPayload(form, baseline))
+      setBaseline(stored)
+      // Applying makes the server fill in both dates. Show them, or the next save would send the
+      // empty fields back and wipe them; but keep what was typed in the meantime.
+      setForm((current) => ({
+        ...current,
+        appliedAt: current.appliedAt === form.appliedAt ? (stored.applied_at ?? '') : current.appliedAt,
+        followUpAt:
+          current.followUpAt === form.followUpAt ? (stored.follow_up_at ?? '') : current.followUpAt,
+      }))
       return api.analyzeVacancy(initial.id)
     },
-    onSuccess: refresh,
+    onSettled: refresh, // also after an error: the form may have been saved already
   })
 
   const remove = useMutation({

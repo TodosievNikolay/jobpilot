@@ -394,3 +394,65 @@ describe('export', () => {
     expect(saveBlob).not.toHaveBeenCalled()
   })
 })
+
+describe('the dialog never overwrites newer data with what it showed earlier', () => {
+  /** Remembers changes and, like the real API, fills in the dates when a vacancy is applied to. */
+  function statefulServer() {
+    let stored: VacancyDetail = { ...vacancy({ id: 1, description: 'We need Python.' }), history: [] }
+    const api = mockApi({
+      'GET /vacancies': () => page([stored]),
+      'GET /vacancies/reminders': () => [],
+      'GET /vacancies/1': () => stored,
+      'PATCH /vacancies/1': ({ body }) => {
+        const changes = body as Partial<Vacancy>
+        const applied = changes.status === 'applied' && stored.status !== 'applied'
+        stored = { ...stored, ...changes }
+        if (applied) {
+          stored.applied_at ??= '2026-12-24'
+          if (!('follow_up_at' in changes)) stored.follow_up_at = '2026-12-31'
+        }
+        return stored
+      },
+      'POST /vacancies/1/analyze': () => errorResponse(429, 'Too many AI requests'),
+    })
+    return { ...api, stored: () => stored }
+  }
+
+  it('opens with the current status after the card was moved on the board', async () => {
+    const server = statefulServer()
+    renderWithProviders(<BoardPage />)
+
+    // Open and close once, so that an old copy could be cached.
+    await userEvent.click(await screen.findByRole('button', { name: 'Python Developer' }))
+    await within(await screen.findByRole('dialog')).findByLabelText('Status')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.selectOptions(screen.getByLabelText('Status of Python Developer'), 'applied')
+    await vi.waitFor(() => expect(server.stored().status).toBe('applied'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Python Developer' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByLabelText('Status')).toHaveValue('applied')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(server.stored()).toMatchObject({ status: 'applied', follow_up_at: '2026-12-31' })
+  })
+
+  it('keeps the dates the server filled in when the form is analysed and then saved', async () => {
+    const server = statefulServer()
+    renderWithProviders(<BoardPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Python Developer' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.selectOptions(await within(dialog).findByLabelText('Status'), 'applied')
+
+    // The analysis itself fails here: the form was saved before it all the same.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Analyze with AI' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Too many AI requests')
+    expect(within(dialog).getByLabelText('Applied on')).toHaveValue('2026-12-24')
+    expect(within(dialog).getByLabelText('Follow up on')).toHaveValue('2026-12-31')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(server.stored()).toMatchObject({ applied_at: '2026-12-24', follow_up_at: '2026-12-31' })
+  })
+})
