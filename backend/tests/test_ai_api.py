@@ -1,4 +1,12 @@
-from tests.conftest import vacancy_payload
+from collections.abc import Awaitable, Callable
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import event
+
+from app.schemas.analysis import SkillExtraction
+from app.services.analysis import AnalysisService
+from tests.conftest import FakeExtractor, vacancy_payload
 from tests.sample_vacancy import PYTHON_FULLSTACK
 
 
@@ -30,6 +38,98 @@ async def test_analyze_a_vacancy_stores_the_result(client, auth, fake_extractor)
     stored = (await client.get(f"/api/vacancies/{vacancy['id']}", headers=auth)).json()
     assert stored["match_score"] == analysis["match_score"]
     assert stored["analysis"]["matched_skills"] == analysis["matched_skills"]
+
+
+class SlowModel(FakeExtractor):
+    """Lets a test look around, or act as another request, while the model is thinking."""
+
+    def __init__(self, meanwhile: Callable[[], Awaitable[None]]):
+        super().__init__()
+        self._meanwhile = meanwhile
+
+    async def extract(self, text: str, kind: str = "vacancy") -> SkillExtraction:
+        await self._meanwhile()
+        return await super().extract(text, kind)
+
+
+def use_model(app: FastAPI, model: FakeExtractor) -> None:
+    app.state.analysis = AnalysisService(model, app.state.cache, extraction_ttl=60)
+
+
+@pytest.mark.parametrize("endpoint", ["vacancy", "text", "resume"])
+async def test_no_database_connection_is_held_while_the_model_thinks(client, app, auth, endpoint):
+    vacancy = await create(client, auth)
+    in_use = 0
+    seen: list[int] = []
+
+    def checked_out(*_) -> None:
+        nonlocal in_use
+        in_use += 1
+
+    def checked_in(*_) -> None:
+        nonlocal in_use
+        in_use -= 1
+
+    async def look() -> None:
+        seen.append(in_use)
+
+    event.listen(app.state.engine.sync_engine, "checkout", checked_out)
+    event.listen(app.state.engine.sync_engine, "checkin", checked_in)
+    use_model(app, SlowModel(look))
+
+    url, body = {
+        "vacancy": (f"/api/vacancies/{vacancy['id']}/analyze", None),
+        "text": ("/api/ai/analyze", {"description": "Python and FastAPI wanted here."}),
+        "resume": ("/api/ai/profile-skills", {"text": RESUME}),
+    }[endpoint]
+    response = await client.post(url, headers=auth, json=body)
+
+    assert response.status_code == 200, response.text
+    assert seen == [0]
+
+
+async def test_an_edit_during_the_analysis_is_not_given_a_stale_score(client, app, auth):
+    vacancy = await create(client, auth)
+    url = f"/api/vacancies/{vacancy['id']}"
+
+    async def edit() -> None:
+        changed = await client.patch(url, headers=auth, json={"description": "Now we need Go."})
+        assert changed.status_code == 200
+
+    use_model(app, SlowModel(edit))
+    response = await client.post(f"{url}/analyze", headers=auth)
+
+    assert response.status_code == 409
+    stored = (await client.get(url, headers=auth)).json()
+    assert stored["description"] == "Now we need Go."
+    assert stored["analysis"] is None
+    assert stored["match_score"] is None
+
+
+async def test_an_edit_of_another_field_during_the_analysis_is_kept(client, app, auth):
+    vacancy = await create(client, auth)
+    url = f"/api/vacancies/{vacancy['id']}"
+
+    async def edit() -> None:
+        assert (await client.patch(url, headers=auth, json={"notes": "Call Anna"})).is_success
+
+    use_model(app, SlowModel(edit))
+    assert (await client.post(f"{url}/analyze", headers=auth)).status_code == 200
+
+    stored = (await client.get(url, headers=auth)).json()
+    assert stored["notes"] == "Call Anna"
+    assert stored["analysis"]["provider"] == "fake"
+
+
+async def test_a_vacancy_deleted_during_the_analysis_is_a_404(client, app, auth):
+    vacancy = await create(client, auth)
+    url = f"/api/vacancies/{vacancy['id']}"
+
+    async def remove() -> None:
+        assert (await client.delete(url, headers=auth)).status_code == 204
+
+    use_model(app, SlowModel(remove))
+    assert (await client.post(f"{url}/analyze", headers=auth)).status_code == 404
 
 
 async def test_reanalysing_after_a_profile_change_updates_the_score(client, auth, fake_extractor):
@@ -81,7 +181,6 @@ async def test_heuristic_works_end_to_end_without_any_api_key(client, auth):
 
 
 async def test_an_llm_outage_degrades_to_the_heuristic_instead_of_failing(client, app, auth):
-    from app.services.analysis import AnalysisService
     from app.services.heuristic import HeuristicExtractor
     from app.services.llm import ExtractionError, ResilientExtractor
     from tests.test_llm import Failing

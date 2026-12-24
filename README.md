@@ -117,9 +117,12 @@ Interactive documentation: `/docs`.
   text, so two users analysing the same posting cost one LLM call) and fixed-window rate-limit counters.
 - **The LLM never has the last word.** The model only *extracts* skills, constrained by a JSON schema; the
   match score is computed by plain deterministic code. Posting text is passed as untrusted data (it may contain
-  prompt-injection attempts) and the output is validated again with Pydantic. If the call fails, times out,
-  is refused or returns garbage, the keyword analyzer answers instead and the response says so (`provider`).
-  Degraded answers are not cached.
+  prompt-injection attempts), escaped so that it cannot close its own tag, and the output is validated again with
+  Pydantic. If the call fails, times out, is refused or returns garbage, the keyword analyzer answers instead and the
+  response says so (`provider`). Degraded answers are not cached.
+- **No database connection waits for the LLM.** The read transaction ends before the call, so a slow model cannot use
+  up the connection pool. The result is saved with a conditional `UPDATE`: if the description was edited in the
+  meantime, the API answers 409 instead of storing a score for the old text.
 - **Security basics.** bcrypt hashes, constant-time-ish login (a dummy hash is verified for unknown e-mails),
   JWTs with a required `exp`, 404 (not 403) for other users' vacancies, the app refuses to start in `prod`
   with the default secret, containers run as a non-root user.

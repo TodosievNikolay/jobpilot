@@ -3,7 +3,7 @@ import math
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 
 from app.api.deps import (
     AnalysisDep,
@@ -12,6 +12,7 @@ from app.api.deps import (
     SessionDep,
     ai_rate_limit,
 )
+from app.db.session import release_connection
 from app.models import StatusChange, Vacancy, VacancyStatus
 from app.schemas.analysis import VacancyAnalysis
 from app.schemas.vacancy import (
@@ -254,9 +255,28 @@ async def analyze_vacancy(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Add a job description before analysing"
         )
-    analysis = await analysis_service.analyze(vacancy.description, user.skills)
-    vacancy.analysis = analysis.model_dump(mode="json")
-    vacancy.match_score = analysis.match_score
+    description = vacancy.description
+    await release_connection(session)
+    analysis = await analysis_service.analyze(description, user.skills)
+
+    # The vacancy may have been edited or deleted in the meantime: save only if the text is
+    # still the one that was analysed.
+    saved = await session.execute(
+        update(Vacancy)
+        .where(
+            Vacancy.id == vacancy_id,
+            Vacancy.owner_id == user.id,
+            Vacancy.description == description,
+        )
+        .values(analysis=analysis.model_dump(mode="json"), match_score=analysis.match_score)
+        .execution_options(synchronize_session=False)
+    )
+    if saved.rowcount == 0:
+        await _get_owned(session, user, vacancy_id)  # 404 if it is gone
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The description was changed during the analysis, please analyse it again",
+        )
     await session.commit()
     await cache.delete(f"stats:{user.id}")
     return analysis

@@ -28,6 +28,16 @@ def create_engine(url: str) -> AsyncEngine:
     return engine
 
 
+async def release_connection(session: AsyncSession) -> None:
+    """Give the connection back to the pool before slow work that needs no database.
+
+    A session keeps its connection from the first query to the end of the transaction, so
+    waiting for the LLM would block one for seconds. Loaded objects stay usable, because the
+    sessions are made with `expire_on_commit=False`; a rollback would expire them.
+    """
+    await session.commit()
+
+
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     async with request.app.state.sessionmaker() as session:
         yield session
