@@ -22,6 +22,7 @@ function vacancy(overrides: Partial<Vacancy>): Vacancy {
     url: null,
     description: '',
     notes: '',
+    cover_letter: '',
     status: 'wishlist',
     remote: false,
     salary_min: null,

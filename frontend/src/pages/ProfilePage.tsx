@@ -115,10 +115,11 @@ function ProfileForm({ user }: { user: User }) {
   const queryClient = useQueryClient()
   const [fullName, setFullName] = useState(user.full_name)
   const [skills, setSkills] = useState<string[]>(user.skills)
+  const [about, setAbout] = useState(user.about)
   const [draft, setDraft] = useState('')
 
   const save = useMutation({
-    mutationFn: () => api.updateMe({ full_name: fullName.trim(), skills }),
+    mutationFn: () => api.updateMe({ full_name: fullName.trim(), skills, about }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['me'], updated)
       void queryClient.invalidateQueries({ queryKey: ['stats'] })
@@ -222,6 +223,24 @@ function ProfileForm({ user }: { user: User }) {
       </fieldset>
 
       <ResumeImport skills={skills} onAdd={addSkills} />
+
+      <label>
+        About you
+        <textarea
+          rows={6}
+          maxLength={3000}
+          placeholder="What you have built, with what, and what came out of it"
+          value={about}
+          onChange={(e) => {
+            setAbout(e.target.value)
+            save.reset()
+          }}
+        />
+        <span className="muted small hint">
+          Cover letters are written from this, your skills and your name, and from nothing else.
+          When an AI provider is configured, they are sent there together with the posting.
+        </span>
+      </label>
 
       {save.isError && (
         <p role="alert" className="error">

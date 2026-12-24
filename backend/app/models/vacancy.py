@@ -45,6 +45,7 @@ class Vacancy(Base):
     url: Mapped[str | None] = mapped_column(String(1000), default=None)
     description: Mapped[str] = mapped_column(Text, default="")
     notes: Mapped[str] = mapped_column(Text, default="")
+    cover_letter: Mapped[str] = mapped_column(Text, default="")
 
     status: Mapped[VacancyStatus] = _status_column(default=VacancyStatus.WISHLIST)
     remote: Mapped[bool] = mapped_column(Boolean, default=False)

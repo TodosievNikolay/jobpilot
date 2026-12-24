@@ -74,6 +74,8 @@ async def update_me(
         user.full_name = changes["full_name"].strip()
     if "skills" in changes and changes["skills"] is not None:
         user.skills = changes["skills"]
+    if "about" in changes and changes["about"] is not None:
+        user.about = changes["about"].strip()
     await session.commit()
     await cache.delete(f"stats:{user.id}")  # skill gaps depend on the profile
     return user

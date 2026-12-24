@@ -1,6 +1,6 @@
 import datetime as dt
 
-from sqlalchemy import JSON, String
+from sqlalchemy import JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -16,4 +16,6 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120), default="")
     # The candidate's own skills, used to compute the match score for each vacancy.
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Experience and projects in the candidate's own words: the facts for cover letters.
+    about: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow)

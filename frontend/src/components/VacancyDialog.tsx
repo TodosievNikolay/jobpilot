@@ -9,7 +9,9 @@ import {
   type VacancyDetail,
   type VacancyInput,
 } from '../lib/types'
+import { useCoverLetter } from '../lib/useCoverLetter'
 import { AnalysisView } from './AnalysisView'
+import { CoverLetter } from './CoverLetter'
 
 interface FormState {
   title: string
@@ -18,6 +20,7 @@ interface FormState {
   url: string
   description: string
   notes: string
+  coverLetter: string
   status: Status
   remote: boolean
   salaryMin: string
@@ -35,6 +38,7 @@ function toForm(vacancy: VacancyDetail | null, status: Status): FormState {
     url: vacancy?.url ?? '',
     description: vacancy?.description ?? '',
     notes: vacancy?.notes ?? '',
+    coverLetter: vacancy?.cover_letter ?? '',
     status: vacancy?.status ?? status,
     remote: vacancy?.remote ?? false,
     salaryMin: vacancy?.salary_min?.toString() ?? '',
@@ -60,6 +64,7 @@ function toPayload(form: FormState, initial: VacancyDetail | null): VacancyInput
     url: form.url.trim() || null,
     description: form.description,
     notes: form.notes,
+    cover_letter: form.coverLetter,
     status: form.status,
     remote: form.remote,
     salary_min: number(form.salaryMin),
@@ -189,7 +194,10 @@ function VacancyForm({
     },
   })
 
-  const busy = save.isPending || analyze.isPending || remove.isPending
+  const letter = useCoverLetter((text) => set('coverLetter', text))
+
+  const saving = save.isPending || analyze.isPending || remove.isPending
+  const busy = saving || letter.isWriting // do not save half a letter
   const error = save.error ?? analyze.error ?? remove.error
   const analysis = analyze.data ?? initial?.analysis ?? null
 
@@ -280,6 +288,16 @@ function VacancyForm({
       )}
 
       {analysis && <AnalysisView analysis={analysis} />}
+
+      <CoverLetter
+        title={form.title}
+        company={form.company}
+        description={form.description}
+        value={form.coverLetter}
+        onChange={(text) => set('coverLetter', text)}
+        letter={letter}
+        disabled={saving}
+      />
 
       {initial && initial.history.length > 0 && (
         <details className="history">

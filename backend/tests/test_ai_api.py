@@ -6,6 +6,7 @@ from sqlalchemy import event
 
 from app.schemas.analysis import SkillExtraction
 from app.services.analysis import AnalysisService
+from app.services.letters import LetterService
 from tests.conftest import FakeExtractor, vacancy_payload
 from tests.sample_vacancy import PYTHON_FULLSTACK
 
@@ -56,7 +57,23 @@ def use_model(app: FastAPI, model: FakeExtractor) -> None:
     app.state.analysis = AnalysisService(model, app.state.cache, extraction_ttl=60)
 
 
-@pytest.mark.parametrize("endpoint", ["vacancy", "text", "resume"])
+class SlowWriter:
+    """The same for cover letters."""
+
+    name = "slow"
+
+    def __init__(self, meanwhile: Callable[[], Awaitable[None]]):
+        self._meanwhile = meanwhile
+
+    async def write(self, brief):
+        await self._meanwhile()
+        yield "Hello"
+
+    async def aclose(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("endpoint", ["vacancy", "text", "resume", "letter"])
 async def test_no_database_connection_is_held_while_the_model_thinks(client, app, auth, endpoint):
     vacancy = await create(client, auth)
     in_use = 0
@@ -76,11 +93,13 @@ async def test_no_database_connection_is_held_while_the_model_thinks(client, app
     event.listen(app.state.engine.sync_engine, "checkout", checked_out)
     event.listen(app.state.engine.sync_engine, "checkin", checked_in)
     use_model(app, SlowModel(look))
+    app.state.letters = LetterService(SlowWriter(look))
 
     url, body = {
         "vacancy": (f"/api/vacancies/{vacancy['id']}/analyze", None),
         "text": ("/api/ai/analyze", {"description": "Python and FastAPI wanted here."}),
         "resume": ("/api/ai/profile-skills", {"text": RESUME}),
+        "letter": ("/api/ai/cover-letter", {"title": "Python Developer", "company": "Acme"}),
     }[endpoint]
     response = await client.post(url, headers=auth, json=body)
 

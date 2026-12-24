@@ -16,6 +16,8 @@ export interface User {
   email: string
   full_name: string
   skills: string[]
+  /** Experience in the user's own words: the facts for cover letters. */
+  about: string
   created_at: string
 }
 
@@ -40,6 +42,7 @@ export interface Vacancy {
   url: string | null
   description: string
   notes: string
+  cover_letter: string
   status: Status
   remote: boolean
   salary_min: number | null
@@ -79,6 +82,7 @@ export interface VacancyInput {
   url: string | null
   description: string
   notes: string
+  cover_letter: string
   status: Status
   remote: boolean
   salary_min: number | null
@@ -92,6 +96,16 @@ export interface VacancyInput {
 export interface ProfileSkills {
   skills: string[]
   provider: string
+}
+
+export type LetterLanguage = 'en' | 'pl' | 'uk' | 'ru'
+
+/** What a cover letter is for. Who it is from, the server takes from the profile. */
+export interface CoverLetterInput {
+  title: string
+  company: string
+  description: string
+  language: LetterLanguage
 }
 
 export interface SkillCount {

@@ -1,6 +1,11 @@
 import { vi } from 'vitest'
 
-type Handler = (request: { url: URL; method: string; body: unknown }) => unknown
+type Handler = (request: {
+  url: URL
+  method: string
+  body: unknown
+  signal: AbortSignal | null | undefined
+}) => unknown
 
 export interface Call {
   method: string
@@ -37,7 +42,7 @@ export function mockApi(routes: Record<string, Handler>) {
         status: 404,
       })
     }
-    const result = handler({ url, method, body })
+    const result = handler({ url, method, body, signal: init?.signal })
     if (result instanceof Response) return result
     if (result === undefined) return new Response(null, { status: 204 })
     return new Response(JSON.stringify(result), {
@@ -55,4 +60,34 @@ export function errorResponse(status: number, detail: unknown): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+/** A server-sent event as the API writes it. */
+export function sse(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+}
+
+/**
+ * A response whose body the test sends by hand, piece by piece. Like the real `fetch`, reading it
+ * fails when the request is aborted.
+ */
+export function streamedResponse(signal?: AbortSignal | null) {
+  const encoder = new TextEncoder()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const cancelled = vi.fn()
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+    },
+    cancel: cancelled,
+  })
+  signal?.addEventListener('abort', () => controller.error(signal.reason))
+  return {
+    response: new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+    send: (text: string) => controller.enqueue(encoder.encode(text)),
+    sendBytes: (bytes: Uint8Array) => controller.enqueue(bytes),
+    close: () => controller.close(),
+    fail: () => controller.error(new TypeError('network error')),
+    cancelled,
+  }
 }

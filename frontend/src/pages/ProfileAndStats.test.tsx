@@ -11,7 +11,7 @@ import { StatsPage } from './StatsPage'
 afterEach(() => vi.unstubAllGlobals())
 beforeEach(() => localStorage.setItem('jobpilot.token', 'tok'))
 
-const me: User = { id: 1, email: 'a@b.co', full_name: 'Alice', skills: ['Python'], created_at: '2026-01-01T00:00:00Z' }
+const me: User = { id: 1, email: 'a@b.co', full_name: 'Alice', skills: ['Python'], about: '', created_at: '2026-01-01T00:00:00Z' }
 
 describe('ProfilePage', () => {
   it('adds skills without duplicates and saves them', async () => {
@@ -31,6 +31,7 @@ describe('ProfilePage', () => {
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
       full_name: 'Alice',
       skills: ['Python', 'FastAPI', 'Docker'],
+      about: '',
     })
   })
 
@@ -42,6 +43,22 @@ describe('ProfilePage', () => {
 
     expect(screen.queryByRole('button', { name: 'Remove Python' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '+ Python' })).toBeInTheDocument() // back in the suggestions
+  })
+
+  it('saves what the user wrote about themselves', async () => {
+    const { calls } = mockApi({
+      'GET /auth/me': () => ({ ...me, about: 'I like APIs.' }),
+      'PATCH /auth/me': ({ body }) => ({ ...me, ...(body as object) }),
+    })
+    renderWithProviders(<ProfilePage />)
+    const about = await screen.findByRole('textbox', { name: /About you/ })
+    expect(about).toHaveValue('I like APIs.')
+
+    await userEvent.type(about, ' And tests.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ about: 'I like APIs. And tests.' })
   })
 
   describe('resume import', () => {
@@ -82,6 +99,7 @@ describe('ProfilePage', () => {
       expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
         full_name: 'Alice',
         skills: ['Python', 'Kafka', 'Terraform'],
+        about: '',
       })
     })
 

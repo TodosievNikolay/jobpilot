@@ -8,7 +8,7 @@ import { LoginPage } from './LoginPage'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const user = { id: 1, email: 'a@b.co', full_name: 'Alice', skills: [], created_at: '2026-01-01T00:00:00Z' }
+const user = { id: 1, email: 'a@b.co', full_name: 'Alice', skills: [], about: '', created_at: '2026-01-01T00:00:00Z' }
 
 function renderLogin() {
   return renderWithProviders(

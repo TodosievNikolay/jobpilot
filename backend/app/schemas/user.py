@@ -4,6 +4,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 MAX_SKILLS = 50
+MAX_ABOUT_CHARS = 3000
 
 
 def _clean_skills(skills: list[str]) -> list[str]:
@@ -38,6 +39,7 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     full_name: str | None = Field(None, max_length=120)
     skills: SkillList | None = None
+    about: str | None = Field(None, max_length=MAX_ABOUT_CHARS)
 
 
 class UserRead(BaseModel):
@@ -47,6 +49,7 @@ class UserRead(BaseModel):
     email: EmailStr
     full_name: str
     skills: list[str]
+    about: str
     created_at: dt.datetime
 
 
