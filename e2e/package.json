@@ -1,0 +1,17 @@
+{
+  "name": "jobpilot-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:local": "playwright test --config local.config.ts",
+    "screenshots": "playwright test --config screenshots.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

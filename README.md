@@ -4,7 +4,9 @@ A job-search tracker with AI-assisted vacancy analysis. Paste a posting, see whi
 how well they match your profile and what to learn next. Move vacancies across a kanban board and watch
 your funnel in the statistics.
 
-**Stack:** Python 3.12 · FastAPI · SQLAlchemy 2 (async) · PostgreSQL · Redis · Alembic · React 19 · TypeScript · Vite · Docker · GitHub Actions · Claude API
+![The board with vacancies in five columns and the follow-up reminders](docs/board.png)
+
+**Stack:** Python 3.12 · FastAPI · SQLAlchemy 2 (async) · PostgreSQL · Redis · Alembic · React 19 · TypeScript · Vite · Playwright · Docker · GitHub Actions · Claude API
 
 ## Features
 
@@ -26,6 +28,10 @@ your funnel in the statistics.
 - **Statistics:** pipeline, funnel (interview rate computed from the status *history*), most requested skills,
   your skill gaps, average salary per currency.
 - JWT authentication, per-user data isolation, rate limiting on the AI endpoints.
+
+| A vacancy: match and cover letter | Statistics |
+| --- | --- |
+| ![The skills a posting asks for, compared with the profile, and a cover letter](docs/vacancy.png) | ![Pipeline, requested skills, skill gaps and salaries](docs/stats.png) |
 
 ## Quick start
 
@@ -63,9 +69,19 @@ cd backend  && pytest --cov=app && ruff check . && ruff format --check .
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
+End-to-end tests (Playwright) go through the real application in a real browser:
+
+```bash
+cd e2e && npm install && npx playwright install chromium
+npm test                    # against the running `docker compose up`
+npm run test:local          # without Docker: starts the API on a temporary SQLite database and the Vite server
+```
+
+`E2E_CHANNEL=chrome` (or `msedge`) uses a browser you already have. `npm run screenshots` retakes the pictures above.
+
 The backend suite runs on in-memory SQLite by default. Set `TEST_DATABASE_URL` to a PostgreSQL URL to run
 the same tests against Postgres (CI does both, and also checks that migrations apply, match the models and
-roll back).
+roll back). CI also builds the images, starts everything with Docker Compose and runs the end-to-end tests against it.
 
 ## Architecture
 
