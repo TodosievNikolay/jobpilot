@@ -94,8 +94,9 @@ async function send(path: string, options: Options = {}): Promise<Response> {
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.')
   }
 
-  if (response.status === 401 && token) {
-    // The session expired or was revoked: drop it and let the app go back to the login page.
+  if (response.status === 401 && token && token === tokenStore.get()) {
+    // The session expired or was revoked: drop it and let the app go back to the login page. Not
+    // when the token was replaced meanwhile (the password was changed): the new one is good.
     tokenStore.clear()
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
   }
@@ -180,6 +181,14 @@ export const api = {
   me: () => request<User>('/auth/me'),
   updateMe: (changes: Partial<Pick<User, 'full_name' | 'skills' | 'about'>>) =>
     request<User>('/auth/me', { method: 'PATCH', json: changes }),
+  /** Ends all sessions; the returned token starts a new one. */
+  changePassword: (current: string, next: string) =>
+    request<{ access_token: string }>('/auth/password', {
+      method: 'POST',
+      json: { current_password: current, new_password: next },
+    }),
+  deleteAccount: (password: string) =>
+    request<void>('/auth/delete-account', { method: 'POST', json: { password } }),
 
   listVacancies,
   /** Active applications whose follow-up is due on or before `until` (YYYY-MM-DD). */

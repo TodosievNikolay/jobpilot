@@ -27,6 +27,8 @@ async def test_export_downloads_the_users_vacancies_as_csv(client, auth):
         salary_min=1000,
         salary_max=3000,
         notes="line one\nline two, with a comma",
+        cover_letter="Dear Acme,\nhello",
+        description="We need Python.",
     )
 
     response = await client.get("/api/vacancies/export.csv", headers=auth)
@@ -43,6 +45,8 @@ async def test_export_downloads_the_users_vacancies_as_csv(client, auth):
     assert row["remote"] == "yes"
     assert (row["salary_min"], row["salary_max"], row["currency"]) == ("1000", "3000", "USD")
     assert row["notes"] == "line one\nline two, with a comma"  # quoting survives a round trip
+    assert row["cover_letter"] == "Dear Acme,\nhello"
+    assert row["description"] == "We need Python."
     assert row["follow_up_at"] != ""  # applied: a reminder was scheduled
     assert row["location"] == ""  # missing values are empty cells
 

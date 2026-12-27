@@ -25,10 +25,11 @@ your funnel in the statistics.
   snoozed or marked done, and as a chip on the card. The date can also be set by hand.
 - **Skills from your resume.** Paste a CV and get skill suggestions to add to your profile in one click. The
   text is analysed on request and never stored or cached.
-- **CSV export** of all your vacancies (UTF-8 with BOM for Excel, formula-injection safe).
+- **CSV export** of all your vacancies with notes and letters (UTF-8 with BOM for Excel, formula-injection safe).
 - **Statistics:** pipeline, funnel (interview rate computed from the status *history*), most requested skills,
   your skill gaps, average salary per currency.
-- JWT authentication, per-user data isolation, rate limiting on the AI endpoints.
+- **Your account:** changing the password signs out all other devices; deleting the account deletes everything in it.
+- JWT authentication, per-user data isolation, limits on password guesses and on the AI endpoints.
 
 | A vacancy: match and cover letter | Statistics |
 | --- | --- |
@@ -118,6 +119,8 @@ backend/app
 | --- | --- | --- |
 | POST | `/api/auth/register`, `/api/auth/login` | Create an account, get a JWT |
 | GET/PATCH | `/api/auth/me` | Profile and skills (new skills update all match scores) |
+| POST | `/api/auth/password` | Change the password; ends all sessions and returns a new token |
+| POST | `/api/auth/delete-account` | Delete the account with everything in it (asks for the password) |
 | GET/POST | `/api/vacancies` | List without the long texts (filter, search, sort, paginate) / create |
 | GET | `/api/vacancies/reminders?until=YYYY-MM-DD` | Active applications whose follow-up is due, most overdue first |
 | GET | `/api/vacancies/export.csv` | Download all vacancies as CSV |
@@ -160,6 +163,11 @@ Interactive documentation: `/docs`.
 - **Security basics.** bcrypt hashes, constant-time-ish login (a dummy hash is verified for unknown e-mails),
   JWTs with a required `exp`, 404 (not 403) for other users' vacancies, the app refuses to start in `prod`
   with the default secret, containers run as a non-root user.
+- **Tokens that can be revoked.** Every token carries the account's random `session_key`, and the user is loaded for
+  each request anyway. A new password means a new key, which ends all sessions at no extra cost.
+- **Guessing passwords.** Ten wrong guesses from one address close the account to that address for 15 minutes; its
+  owner can still sign in from elsewhere, so nobody can be locked out on purpose. Signing in and up also have a limit
+  per address. nginx replaces `X-Forwarded-For` instead of extending it, so the address cannot be made up.
 - **Typed text is not lost.** Closing a vacancy with unsaved changes asks first, and so does leaving the page.
 - **Funnel from history.** Each status change is stored, so "reached an interview" stays correct for
   vacancies that were rejected afterwards.
@@ -176,6 +184,7 @@ Interactive documentation: `/docs`.
 
 ## Known limitations
 
+- Limits per address slow down one guesser, not a botnet; that would take a CAPTCHA or a second factor.
 - The JWT is kept in `localStorage`. A hardened deployment should use an httpOnly, SameSite cookie.
 - Skill statistics are aggregated in Python over each user's analyses, which is fine for a personal tracker
   but would need a normalised `vacancy_skills` table at larger scale.

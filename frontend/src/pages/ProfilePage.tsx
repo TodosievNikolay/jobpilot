@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext'
+import { AccountSettings } from '../components/AccountSettings'
 import { api } from '../lib/api'
 import type { User } from '../lib/types'
 
@@ -30,7 +31,7 @@ function ResumeImport({ skills, onAdd }: { skills: string[]; onAdd: (found: stri
   const fresh = (find.data?.skills ?? []).filter((s) => !have.has(s.toLowerCase()))
 
   return (
-    <details className="resume-import">
+    <details className="foldout resume-import">
       <summary>Import skills from your resume</summary>
       <div className="stack">
         <label>
@@ -108,7 +109,12 @@ function ResumeImport({ skills, onAdd }: { skills: string[]; onAdd: (found: stri
 export function ProfilePage() {
   const { user } = useAuth()
   // The form is keyed by the user so it is initialised once, from the loaded profile.
-  return user ? <ProfileForm key={user.id} user={user} /> : null
+  return user ? (
+    <div className="narrow">
+      <ProfileForm key={user.id} user={user} />
+      <AccountSettings />
+    </div>
+  ) : null
 }
 
 function ProfileForm({ user }: { user: User }) {
@@ -157,7 +163,7 @@ function ProfileForm({ user }: { user: User }) {
   const suggestions = SUGGESTIONS.filter((s) => !skills.some((k) => k.toLowerCase() === s.toLowerCase()))
 
   return (
-    <form className="narrow" onSubmit={onSubmit}>
+    <form onSubmit={onSubmit}>
       <h1>Profile</h1>
       <p className="muted">{user.email}</p>
 

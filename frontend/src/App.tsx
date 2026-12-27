@@ -8,8 +8,18 @@ import { ProfilePage } from './pages/ProfilePage'
 import { StatsPage } from './pages/StatsPage'
 
 function RequireAuth() {
-  const { user, loading } = useAuth()
+  const { user, loading, error, retry } = useAuth()
   if (loading) return <p className="center muted">Loading…</p>
+  if (error) {
+    return (
+      <div className="center">
+        <p role="alert">{error.message}</p>
+        <button type="button" className="btn secondary" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    )
+  }
   if (!user) return <Navigate to="/login" replace />
   return <Layout />
 }

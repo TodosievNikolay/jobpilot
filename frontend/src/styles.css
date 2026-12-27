@@ -78,7 +78,7 @@ p { margin: 0.35rem 0; }
 .user { display: flex; align-items: center; gap: 0.5rem; }
 main { padding: 1.25rem; max-width: 1400px; margin: 0 auto; }
 .narrow { max-width: 760px; margin: 0 auto; }
-.narrow form, form.narrow { display: grid; gap: 0.9rem; }
+.narrow form { display: grid; gap: 0.9rem; }
 
 /* ---- controls ---- */
 label { display: grid; gap: 0.3rem; font-size: 0.85rem; font-weight: 600; }
@@ -213,11 +213,12 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
 .tag.due.today { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
 .tag.due.soon { color: var(--warn); }
 
-/* ---- sections that open: resume import, cover letter ---- */
+/* ---- sections that open: resume import, cover letter, account ---- */
 .stack { display: grid; gap: 0.6rem; }
-.resume-import, .letter { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.9rem; }
-.resume-import summary, .letter summary { cursor: pointer; font-weight: 600; }
-.resume-import[open] summary, .letter[open] summary { margin-bottom: 0.6rem; }
+.foldout { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.9rem; }
+.foldout summary { cursor: pointer; font-weight: 600; }
+.foldout[open] summary { margin-bottom: 0.6rem; }
+.account { display: grid; gap: 0.75rem; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .letter .row { flex-wrap: wrap; }
 .letter [role='status'] { min-height: 1.3em; margin: 0; }
 label.inline { display: flex; align-items: center; gap: 0.5rem; }

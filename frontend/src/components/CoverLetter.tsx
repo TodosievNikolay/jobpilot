@@ -42,7 +42,7 @@ export function CoverLetter({ title, company, description, value, onChange, lett
   }
 
   return (
-    <details className="letter" open={startOpen}>
+    <details className="foldout letter" open={startOpen}>
       <summary>Cover letter</summary>
       <div className="stack">
         {user && !user.about && (
