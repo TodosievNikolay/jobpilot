@@ -14,6 +14,7 @@ from app.core.security import (
 )
 from app.models import User
 from app.schemas.user import Token, UserCreate, UserRead, UserUpdate
+from app.services.rescore import rescore_vacancies
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -74,6 +75,7 @@ async def update_me(
         user.full_name = changes["full_name"].strip()
     if "skills" in changes and changes["skills"] is not None:
         user.skills = changes["skills"]
+        await rescore_vacancies(session, user)
     if "about" in changes and changes["about"] is not None:
         user.about = changes["about"].strip()
     await session.commit()

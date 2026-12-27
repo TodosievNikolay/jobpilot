@@ -46,6 +46,23 @@ describe('request handling', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/vacancies?page_size=200&q=python')
   })
 
+  it('reads all pages of the vacancies, and drops what comes twice', async () => {
+    const pages: Record<string, number[]> = { 1: [5, 4], 2: [4, 3], 3: [2] }
+    const { fetchMock } = mockApi({
+      'GET /vacancies': ({ url }) => ({
+        items: pages[url.searchParams.get('page') ?? '1']!.map((id) => ({ id })),
+        pages: 3,
+      }),
+    })
+    const list = await api.listVacancies({ remote: true })
+    expect(list.map((v) => v.id)).toEqual([5, 4, 3, 2])
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      '/api/vacancies?page_size=200&remote=true',
+      '/api/vacancies?page_size=200&page=2&remote=true',
+      '/api/vacancies?page_size=200&page=3&remote=true',
+    ])
+  })
+
   it('raises ApiError with the server message', async () => {
     mockApi({ 'POST /auth/register': () => errorResponse(409, 'Email is already registered') })
     await expect(api.register('a@b.co', 'secret123', '')).rejects.toMatchObject({

@@ -15,6 +15,7 @@ your funnel in the statistics.
   posting, compares them with your skills and computes a match score (required skills weigh twice as much).
   - With `ANTHROPIC_API_KEY` set, Claude does the extraction through structured outputs (JSON schema).
   - Without a key, or when the API is down, a deterministic keyword analyzer takes over, so the app always works.
+  - Learned something new? Saving your skills updates the scores of all vacancies at once, without a new analysis.
 - **Cover letters.** Drafted from the posting and your profile (name, skills and a few lines about yourself), and
   shown while Claude is still writing. In English, Polish, Ukrainian or Russian; the language of the posting is
   preselected. You can stop, edit, go back to the previous version and save the letter with the vacancy. Without a
@@ -103,6 +104,7 @@ backend/app
     ├── heuristic.py    offline extractor (sections, seniority, years)
     ├── llm.py          Claude extractor + fallback wrapper
     ├── analysis.py     extraction cache + match score + skills from a resume
+    ├── rescore.py      new match scores for the whole board when the profile changes
     ├── letters.py      cover letters: Claude's stream, templates, switching between them
     ├── cache.py        Redis / in-memory cache behind one interface
     ├── followups.py    when a reminder is scheduled or cleared (pure functions)
@@ -115,8 +117,8 @@ backend/app
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/api/auth/register`, `/api/auth/login` | Create an account, get a JWT |
-| GET/PATCH | `/api/auth/me` | Profile and skills |
-| GET/POST | `/api/vacancies` | List (filter, search, sort, paginate) / create |
+| GET/PATCH | `/api/auth/me` | Profile and skills (new skills update all match scores) |
+| GET/POST | `/api/vacancies` | List without the long texts (filter, search, sort, paginate) / create |
 | GET | `/api/vacancies/reminders?until=YYYY-MM-DD` | Active applications whose follow-up is due, most overdue first |
 | GET | `/api/vacancies/export.csv` | Download all vacancies as CSV |
 | GET/PATCH/DELETE | `/api/vacancies/{id}` | Read with status history / partial update / delete |
@@ -142,6 +144,9 @@ Interactive documentation: `/docs`.
   prompt-injection attempts), escaped so that it cannot close its own tag, and the output is validated again with
   Pydantic. If the call fails, times out, is refused or returns garbage, the keyword analyzer answers instead and the
   response says so (`provider`). Degraded answers are not cached.
+- **Scores follow the profile.** What a posting asks for is stored with the vacancy, so new skills only need the
+  plain comparison again, not the model. An analysis that is under way meanwhile reads the skills after the model has
+  answered, under a row lock, so it cannot store a score for the old ones.
 - **A stream that can start over.** A cover letter is shown while it is being written, but a refusal, a cut-off or a
   lost connection only turns up at the end. The stream therefore has three events: `delta` (more text), `restart`
   (forget what you have, a complete letter from the template follows) and `done`. A stream without `done` was

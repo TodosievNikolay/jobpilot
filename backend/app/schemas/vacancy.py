@@ -104,22 +104,38 @@ class StatusChangeRead(BaseModel):
     created_at: dt.datetime
 
 
-class VacancyRead(VacancyBase):
+class VacancySummary(BaseModel):
+    """What a card on the board shows. The long texts come with a single vacancy."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    match_score: int | None = None
-    analysis: VacancyAnalysis | None = None
+    title: str
+    company: str
+    location: str | None
+    url: str | None
+    status: VacancyStatus
+    remote: bool
+    salary_min: int | None
+    salary_max: int | None
+    currency: str
+    applied_at: dt.date | None
+    follow_up_at: dt.date | None
+    match_score: int | None
     created_at: dt.datetime
     updated_at: dt.datetime
 
 
-class VacancyDetail(VacancyRead):
+class VacancyDetail(VacancySummary):
+    description: str
+    notes: str
+    cover_letter: str
+    analysis: VacancyAnalysis | None
     history: list[StatusChangeRead] = Field(default_factory=list)
 
 
 class VacancyPage(BaseModel):
-    items: list[VacancyRead]
+    items: list[VacancySummary]
     total: int
     page: int
     page_size: int

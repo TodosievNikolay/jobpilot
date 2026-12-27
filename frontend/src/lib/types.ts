@@ -34,15 +34,13 @@ export interface Analysis {
   analyzed_at: string
 }
 
+/** What the lists send: enough for a card. The long texts come with a single vacancy. */
 export interface Vacancy {
   id: number
   title: string
   company: string
   location: string | null
   url: string | null
-  description: string
-  notes: string
-  cover_letter: string
   status: Status
   remote: boolean
   salary_min: number | null
@@ -51,7 +49,6 @@ export interface Vacancy {
   applied_at: string | null
   follow_up_at: string | null
   match_score: number | null
-  analysis: Analysis | null
   created_at: string
   updated_at: string
 }
@@ -63,6 +60,10 @@ export interface StatusChange {
 }
 
 export interface VacancyDetail extends Vacancy {
+  description: string
+  notes: string
+  cover_letter: string
+  analysis: Analysis | null
   history: StatusChange[]
 }
 
