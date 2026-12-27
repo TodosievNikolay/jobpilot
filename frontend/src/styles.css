@@ -151,6 +151,8 @@ legend { font-weight: 600; padding: 0 0.3rem; }
 /* ---- dialog ---- */
 .overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 50%); display: grid; place-items: start center; overflow-y: auto; padding: 2rem 1rem; z-index: 10; }
 .dialog { background: var(--surface); border-radius: 14px; width: min(760px, 100%); padding: 1.25rem; box-shadow: 0 20px 50px rgb(0 0 0 / 30%); }
+.dialog:focus { outline: none; } /* it only holds the focus until the first Tab */
+.dialog.ask { width: min(420px, 100%); margin-top: 20vh; }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
 .vacancy-form { display: grid; gap: 0.8rem; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: end; }
@@ -161,6 +163,7 @@ legend { font-weight: 600; padding: 0 0.3rem; }
 
 /* ---- analysis ---- */
 .analysis { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; margin-top: 1rem; background: var(--bg); }
+.after-analysis { margin-top: 0.9rem; }
 .analysis-head { display: flex; gap: 1rem; align-items: center; }
 .analysis-summary { font-weight: 500; }
 .score {

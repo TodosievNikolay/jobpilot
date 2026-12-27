@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { AnalysisView } from '../components/AnalysisView'
+import { VacancyDialog } from '../components/VacancyDialog'
 import { api } from '../lib/api'
 import { SAMPLE_POSTING } from '../lib/sample'
 
@@ -11,7 +12,12 @@ const MIN_LENGTH = 20
 export function AnalyzePage() {
   const { user } = useAuth()
   const [text, setText] = useState('')
-  const analyze = useMutation({ mutationFn: (description: string) => api.analyzeText(description) })
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const analyze = useMutation({
+    mutationFn: (description: string) => api.analyzeText(description),
+    onSuccess: () => setSaved(false),
+  })
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -61,7 +67,30 @@ export function AnalyzePage() {
           {analyze.error.message}
         </p>
       )}
-      {analyze.data && <AnalysisView analysis={analyze.data} />}
+      {analyze.data && (
+        <>
+          <AnalysisView analysis={analyze.data} />
+          <div className="row after-analysis">
+            {saved ? (
+              <p role="status" className="success">
+                Saved. <Link to="/">Open the board</Link>
+              </p>
+            ) : (
+              <button type="button" className="btn secondary" onClick={() => setDialogOpen(true)}>
+                Save to the board
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {dialogOpen && (
+        <VacancyDialog
+          vacancyId={null}
+          posting={analyze.variables} // the text that was analysed, not one typed since
+          onClose={() => setDialogOpen(false)}
+          onCreated={() => setSaved(true)}
+        />
+      )}
     </div>
   )
 }

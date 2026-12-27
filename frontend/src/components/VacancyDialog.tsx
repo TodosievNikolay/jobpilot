@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { formatDate } from '../lib/format'
 import {
@@ -12,6 +12,7 @@ import {
 import { useCoverLetter } from '../lib/useCoverLetter'
 import { AnalysisView } from './AnalysisView'
 import { CoverLetter } from './CoverLetter'
+import { Modal } from './Modal'
 
 interface FormState {
   title: string
@@ -74,13 +75,29 @@ function toPayload(form: FormState, initial: VacancyDetail | null): VacancyInput
 }
 
 interface Props {
-  /** `null` opens an empty form for a new vacancy. */
+  /** `null` opens a form for a new vacancy. */
   vacancyId: number | null
   initialStatus?: Status
+  /** The posting of a new vacancy, already analysed elsewhere: saving it brings the score along. */
+  posting?: string
   onClose: () => void
+  onCreated?: () => void
 }
 
-export function VacancyDialog({ vacancyId, initialStatus = 'wishlist', onClose }: Props) {
+export function VacancyDialog({
+  vacancyId,
+  initialStatus = 'wishlist',
+  posting = '',
+  onClose,
+  onCreated,
+}: Props) {
+  const [isNew, setIsNew] = useState(vacancyId === null)
+  // Not a state: that would be one render late, and a quick Escape would close the dialog.
+  const unsaved = useRef(false)
+  const onUnsavedChange = useCallback((value: boolean) => {
+    unsaved.current = value
+  }, [])
+  const [asking, setAsking] = useState(false)
   const detail = useQuery({
     queryKey: ['vacancy', vacancyId],
     queryFn: () => api.getVacancy(vacancyId as number),
@@ -90,59 +107,101 @@ export function VacancyDialog({ vacancyId, initialStatus = 'wishlist', onClose }
     gcTime: 0,
   })
 
+  // The browser asks before a reload or a closed tab loses what was typed.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+    const warn = (event: BeforeUnloadEvent) => {
+      if (unsaved.current) event.preventDefault()
     }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
+  const requestClose = () => (unsaved.current ? setAsking(true) : onClose())
+
+  const form = {
+    initialStatus,
+    posting,
+    onClose,
+    onUnsavedChange,
+    onCreated: () => {
+      setIsNew(false)
+      onCreated?.()
+    },
+  }
   let body
   if (vacancyId === null) {
-    body = <VacancyForm key="new" initial={null} initialStatus={initialStatus} onClose={onClose} />
+    body = <VacancyForm key="new" initial={null} {...form} />
   } else if (detail.isPending) {
     body = <p className="muted">Loading…</p>
   } else if (detail.isError) {
     body = <p role="alert" className="error">{detail.error.message}</p>
   } else {
-    body = <VacancyForm key={vacancyId} initial={detail.data} initialStatus={initialStatus} onClose={onClose} />
+    body = <VacancyForm key={vacancyId} initial={detail.data} {...form} />
   }
 
   return (
-    <div
-      className="overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <>
+      <Modal labelledBy="dialog-title" onClose={requestClose}>
         <header className="dialog-head">
-          <h2 id="dialog-title">{vacancyId === null ? 'New vacancy' : 'Vacancy'}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <h2 id="dialog-title">{isNew ? 'New vacancy' : 'Vacancy'}</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={requestClose}>
             ×
           </button>
         </header>
         {body}
-      </div>
-    </div>
+      </Modal>
+      {asking && (
+        <Modal role="alertdialog" className="dialog ask" labelledBy="ask-title" onClose={() => setAsking(false)}>
+          <h2 id="ask-title">Close without saving?</h2>
+          <p className="muted">What you changed in this vacancy will be lost.</p>
+          <div className="dialog-actions">
+            <span className="spacer" />
+            <button type="button" className="btn ghost danger-text" onClick={onClose}>
+              Discard changes
+            </button>
+            <button type="button" autoFocus className="btn primary" onClick={() => setAsking(false)}>
+              Keep editing
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   )
+}
+
+/** Whether both forms would be stored as the same vacancy. */
+function sameContent(a: FormState, b: FormState): boolean {
+  return JSON.stringify(toPayload(a, null)) === JSON.stringify(toPayload(b, null))
 }
 
 function VacancyForm({
   initial,
   initialStatus,
+  posting,
   onClose,
+  onCreated,
+  onUnsavedChange,
 }: {
   initial: VacancyDetail | null
   initialStatus: Status
+  posting: string
   onClose: () => void
+  onCreated: () => void
+  onUnsavedChange: (unsaved: boolean) => void
 }) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<FormState>(() => toForm(initial, initialStatus))
-  // What the server had when the form was last in step with it: tells what the user changed.
-  const [baseline, setBaseline] = useState(initial)
+  // What the server has, as far as this form knows; null until a new vacancy is saved.
+  const [stored, setStored] = useState(initial)
+  // The form as it was when it was last in step with the server: tells what the user changed.
+  const [clean, setClean] = useState<FormState>(() => {
+    const start = toForm(initial, initialStatus)
+    return initial ? start : { ...start, description: posting }
+  })
+  const [form, setForm] = useState(clean)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  const unsaved = !sameContent(form, clean)
+  useLayoutEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -152,42 +211,52 @@ function VacancyForm({
       queryClient.invalidateQueries({ queryKey: ['vacancies'] }),
       queryClient.invalidateQueries({ queryKey: ['reminders'] }),
       queryClient.invalidateQueries({ queryKey: ['stats'] }),
-      initial ? queryClient.invalidateQueries({ queryKey: ['vacancy', initial.id] }) : null,
+      queryClient.invalidateQueries({ queryKey: ['vacancy'] }),
     ])
   }
 
+  const store = async () => {
+    const payload = toPayload(form, stored)
+    const saved = await (stored ? api.updateVacancy(stored.id, payload) : api.createVacancy(payload))
+    setStored(saved)
+    setClean(toForm(saved, saved.status))
+    // Applying makes the server fill in both dates. Show them, or the next save would send the
+    // empty fields back and wipe them; but keep what was typed in the meantime.
+    setForm((current) => ({
+      ...current,
+      appliedAt: current.appliedAt === form.appliedAt ? (saved.applied_at ?? '') : current.appliedAt,
+      followUpAt: current.followUpAt === form.followUpAt ? (saved.follow_up_at ?? '') : current.followUpAt,
+    }))
+    if (!stored) onCreated()
+    return saved
+  }
+
+  const analyzeStored = async (id: number) => {
+    const analysis = await api.analyzeVacancy(id)
+    setStored((current) => current && { ...current, analysis, match_score: analysis.match_score })
+  }
+
   const save = useMutation({
-    mutationFn: () => {
-      const payload = toPayload(form, baseline)
-      return initial ? api.updateVacancy(initial.id, payload) : api.createVacancy(payload)
+    mutationFn: async () => {
+      const saved = await store()
+      // It was analysed before it was saved, and the server still remembers the answer.
+      if (!stored && posting && saved.description.trim()) await analyzeStored(saved.id)
     },
     onSuccess: async () => {
       await refresh()
       onClose()
     },
+    onError: refresh, // the vacancy may have been saved already
   })
 
   // Analysing saves the form first, so the analysis always matches what is on screen.
   const analyze = useMutation({
-    mutationFn: async () => {
-      if (!initial) throw new Error('Save the vacancy before analysing it')
-      const stored = await api.updateVacancy(initial.id, toPayload(form, baseline))
-      setBaseline(stored)
-      // Applying makes the server fill in both dates. Show them, or the next save would send the
-      // empty fields back and wipe them; but keep what was typed in the meantime.
-      setForm((current) => ({
-        ...current,
-        appliedAt: current.appliedAt === form.appliedAt ? (stored.applied_at ?? '') : current.appliedAt,
-        followUpAt:
-          current.followUpAt === form.followUpAt ? (stored.follow_up_at ?? '') : current.followUpAt,
-      }))
-      return api.analyzeVacancy(initial.id)
-    },
-    onSettled: refresh, // also after an error: the form may have been saved already
+    mutationFn: async () => analyzeStored((await store()).id),
+    onSettled: refresh,
   })
 
   const remove = useMutation({
-    mutationFn: () => api.deleteVacancy(initial?.id as number),
+    mutationFn: () => api.deleteVacancy(stored?.id as number),
     onSuccess: async () => {
       await refresh()
       onClose()
@@ -199,10 +268,11 @@ function VacancyForm({
   const saving = save.isPending || analyze.isPending || remove.isPending
   const busy = saving || letter.isWriting // do not save half a letter
   const error = save.error ?? analyze.error ?? remove.error
-  const analysis = analyze.data ?? initial?.analysis ?? null
+  const analysis = stored?.analysis ?? null
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
+    analyze.reset() // an old error is no news
     save.mutate()
   }
 
@@ -211,7 +281,13 @@ function VacancyForm({
       <div className="grid-2">
         <label>
           Title
-          <input required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} />
+          <input
+            required
+            autoFocus={!initial}
+            maxLength={200}
+            value={form.title}
+            onChange={(e) => set('title', e.target.value)}
+          />
         </label>
         <label>
           Company
@@ -299,11 +375,11 @@ function VacancyForm({
         disabled={saving}
       />
 
-      {initial && initial.history.length > 0 && (
+      {stored && stored.history.length > 0 && (
         <details className="history">
           <summary>History</summary>
           <ol>
-            {initial.history.map((change, index) => (
+            {stored.history.map((change, index) => (
               <li key={index}>
                 {change.from_status ? `${STATUS_LABELS[change.from_status]} → ` : 'Added as '}
                 <strong>{STATUS_LABELS[change.to_status]}</strong>
@@ -315,7 +391,7 @@ function VacancyForm({
       )}
 
       <footer className="dialog-actions">
-        {initial &&
+        {stored &&
           (confirmingDelete ? (
             <span className="confirm">
               Delete this vacancy?
@@ -332,16 +408,18 @@ function VacancyForm({
             </button>
           ))}
         <span className="spacer" />
-        {initial && (
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={busy || form.description.trim() === ''}
-            onClick={() => analyze.mutate()}
-          >
-            {analyze.isPending ? 'Analysing…' : 'Analyze with AI'}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={busy || form.description.trim() === ''}
+          onClick={(e) => {
+            if (!e.currentTarget.form?.reportValidity()) return
+            save.reset()
+            analyze.mutate()
+          }}
+        >
+          {analyze.isPending ? 'Analysing…' : stored ? 'Analyze with AI' : 'Save and analyze'}
+        </button>
         <button type="submit" className="btn primary" disabled={busy}>
           {save.isPending ? 'Saving…' : 'Save'}
         </button>
