@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import load_only
 
 from app.api.deps import (
     AnalysisDep,
@@ -20,11 +21,13 @@ from app.schemas.vacancy import (
     VacancyCreate,
     VacancyDetail,
     VacancyPage,
-    VacancyRead,
+    VacancySummary,
     VacancyUpdate,
 )
+from app.services.analysis import build_analysis
 from app.services.export import vacancies_to_csv
 from app.services.followups import ACTIVE_STATUSES, apply_follow_up_rules, today
+from app.services.rescore import current_skills
 
 router = APIRouter(prefix="/vacancies", tags=["vacancies"])
 
@@ -40,6 +43,10 @@ _SORT_COLUMNS = {
     "salary_max": Vacancy.salary_max,
     "follow_up_at": Vacancy.follow_up_at,
 }
+# Lists leave the long texts (posting, letter, notes, analysis) in the database.
+_SUMMARY_COLUMNS = load_only(
+    *(getattr(Vacancy, name) for name in VacancySummary.model_fields), raiseload=True
+)
 REMINDER_WINDOW_DAYS = 3
 REMINDER_LIMIT = 50
 
@@ -100,13 +107,14 @@ async def list_vacancies(
     direction = column.desc() if order == "desc" else column.asc()
     rows = await session.scalars(
         select(Vacancy)
+        .options(_SUMMARY_COLUMNS)
         .where(*conditions)
         .order_by(direction.nulls_last(), Vacancy.id.desc())  # id: stable pagination
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
     return VacancyPage(
-        items=[VacancyRead.model_validate(v) for v in rows],
+        items=[VacancySummary.model_validate(v) for v in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -117,7 +125,7 @@ async def list_vacancies(
 # The two fixed paths below must stay above "/{vacancy_id}", or they would be read as an id.
 
 
-@router.get("/reminders", response_model=list[VacancyRead])
+@router.get("/reminders", response_model=list[VacancySummary])
 async def list_reminders(
     session: SessionDep,
     user: CurrentUser,
@@ -134,6 +142,7 @@ async def list_reminders(
     horizon = until or today() + dt.timedelta(days=REMINDER_WINDOW_DAYS)
     rows = await session.scalars(
         select(Vacancy)
+        .options(_SUMMARY_COLUMNS)
         .where(
             Vacancy.owner_id == user.id,
             Vacancy.status.in_(ACTIVE_STATUSES),
@@ -257,7 +266,8 @@ async def analyze_vacancy(
         )
     description = vacancy.description
     await release_connection(session)
-    analysis = await analysis_service.analyze(description, user.skills)
+    extraction = await analysis_service.extract(description)
+    analysis = build_analysis(extraction, await current_skills(session, user.id))
 
     # The vacancy may have been edited or deleted in the meantime: save only if the text is
     # still the one that was analysed.

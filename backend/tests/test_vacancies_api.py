@@ -246,3 +246,23 @@ class TestOwnership:
     async def test_unknown_vacancy_is_404(self, client, auth):
         assert (await client.get("/api/vacancies/12345", headers=auth)).status_code == 404
         assert (await client.get("/api/vacancies/abc", headers=auth)).status_code == 422
+
+
+class TestListsAreLight:
+    LONG = ("description", "notes", "cover_letter", "analysis")
+
+    async def test_the_long_texts_come_only_with_a_single_vacancy(self, client, auth):
+        created = await create(
+            client, auth, status="applied", notes="Call Anna", cover_letter="Dear Acme"
+        )
+        today = dt.datetime.now(dt.UTC).date()
+        until = (today + dt.timedelta(days=30)).isoformat()
+
+        board = (await client.get("/api/vacancies", headers=auth)).json()["items"]
+        due = (await client.get(f"/api/vacancies/reminders?until={until}", headers=auth)).json()
+        single = (await client.get(f"/api/vacancies/{created['id']}", headers=auth)).json()
+
+        assert board == due
+        assert board == [{k: v for k, v in single.items() if k not in (*self.LONG, "history")}]
+        assert single["notes"] == "Call Anna"
+        assert single["cover_letter"] == "Dear Acme"

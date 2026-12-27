@@ -122,6 +122,8 @@ function ProfileForm({ user }: { user: User }) {
     mutationFn: () => api.updateMe({ full_name: fullName.trim(), skills, about }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['me'], updated)
+      // The server has compared every analysed vacancy with the new skills.
+      void queryClient.invalidateQueries({ queryKey: ['vacancies'] })
       void queryClient.invalidateQueries({ queryKey: ['stats'] })
     },
   })
@@ -167,8 +169,7 @@ function ProfileForm({ user }: { user: User }) {
       <fieldset>
         <legend>Your skills</legend>
         <p className="muted small">
-          Each vacancy is scored against these. After changing them, analyze a vacancy again to
-          refresh its score.
+          Your vacancies are scored against these. When you save new skills, all scores are updated.
         </p>
         {skills.length > 0 && (
           <ul className="chips">

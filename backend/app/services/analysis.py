@@ -39,7 +39,9 @@ def build_analysis(extraction: SkillExtraction, user_skills: list[str]) -> Vacan
     matched = matched_required + matched_nice
     missing = [s for s in required + nice if skill_key(s) not in have]
     return VacancyAnalysis(
-        **extraction.model_dump(exclude={"required_skills", "nice_to_have_skills"}),
+        **extraction.model_dump(
+            include={"seniority", "min_years_experience", "summary", "provider"}
+        ),
         required_skills=required,
         nice_to_have_skills=nice,
         matched_skills=matched,

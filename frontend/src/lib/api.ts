@@ -151,6 +151,21 @@ export interface VacancyFilters {
   remote?: boolean
 }
 
+const PAGE_SIZE = 200 // the most the server gives at once
+
+/** The board shows everything there is, so this reads all pages. */
+async function listVacancies({ q, remote }: VacancyFilters = {}): Promise<Vacancy[]> {
+  const read = (page: number) =>
+    request<VacancyPage>('/vacancies', {
+      query: { page_size: PAGE_SIZE, page: page > 1 ? page : undefined, q, remote: remote || undefined },
+    })
+  const first = await read(1)
+  const others = Array.from({ length: Math.max(0, first.pages - 1) }, (_, i) => read(i + 2))
+  const items = [first, ...(await Promise.all(others))].flatMap((page) => page.items)
+  // A vacancy added in between moves the rest along, and one of them then comes twice.
+  return [...new Map(items.map((vacancy) => [vacancy.id, vacancy])).values()]
+}
+
 export const api = {
   register: (email: string, password: string, fullName: string) =>
     request<User>('/auth/register', {
@@ -166,10 +181,7 @@ export const api = {
   updateMe: (changes: Partial<Pick<User, 'full_name' | 'skills' | 'about'>>) =>
     request<User>('/auth/me', { method: 'PATCH', json: changes }),
 
-  listVacancies: (filters: VacancyFilters = {}) =>
-    request<VacancyPage>('/vacancies', {
-      query: { page_size: 200, q: filters.q, remote: filters.remote || undefined },
-    }),
+  listVacancies,
   /** Active applications whose follow-up is due on or before `until` (YYYY-MM-DD). */
   reminders: (until: string) => request<Vacancy[]>('/vacancies/reminders', { query: { until } }),
   exportVacancies: () => request<Blob>('/vacancies/export.csv', { blob: true }),

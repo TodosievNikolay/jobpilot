@@ -20,9 +20,6 @@ function vacancy(overrides: Partial<Vacancy>): Vacancy {
     company: 'Acme',
     location: null,
     url: null,
-    description: '',
-    notes: '',
-    cover_letter: '',
     status: 'wishlist',
     remote: false,
     salary_min: null,
@@ -31,11 +28,15 @@ function vacancy(overrides: Partial<Vacancy>): Vacancy {
     applied_at: null,
     follow_up_at: null,
     match_score: null,
-    analysis: null,
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
     ...overrides,
   }
+}
+
+/** The same vacancy, the way the server sends a single one. */
+function withTexts(card: Vacancy, overrides: Partial<VacancyDetail> = {}): VacancyDetail {
+  return { ...card, description: '', notes: '', cover_letter: '', analysis: null, history: [], ...overrides }
 }
 
 const items = [
@@ -113,7 +114,7 @@ describe('BoardPage', () => {
   })
 
   it('creates a vacancy from the dialog', async () => {
-    const created: VacancyDetail = { ...vacancy({ id: 3, title: 'New role', company: 'Initech' }), history: [] }
+    const created = withTexts(vacancy({ id: 3, title: 'New role', company: 'Initech' }))
     const { calls } = mockApi({
       'GET /vacancies': () => page([]),
       'POST /vacancies': () => created,
@@ -141,11 +142,10 @@ describe('BoardPage', () => {
   })
 
   it('analyses a vacancy after saving the form, and shows the result', async () => {
-    const detail: VacancyDetail = {
-      ...items[0]!,
+    const detail = withTexts(items[0]!, {
       description: 'We need Python and FastAPI.',
       history: [{ from_status: null, to_status: 'wishlist', created_at: '2026-12-01T00:00:00Z' }],
-    }
+    })
     const analysis = {
       required_skills: ['Python', 'FastAPI'],
       nice_to_have_skills: [],
@@ -176,7 +176,7 @@ describe('BoardPage', () => {
   })
 
   it('asks for confirmation before deleting', async () => {
-    const detail: VacancyDetail = { ...items[0]!, history: [] }
+    const detail = withTexts(items[0]!)
     const { calls } = mockApi({
       'GET /vacancies': () => page(items),
       'GET /vacancies/1': () => detail,
@@ -288,10 +288,7 @@ describe('follow-ups', () => {
 })
 
 describe('follow-up date in the dialog', () => {
-  const detail = (overrides: Partial<Vacancy> = {}): VacancyDetail => ({
-    ...vacancy({ id: 1, ...overrides }),
-    history: [],
-  })
+  const detail = (overrides: Partial<Vacancy> = {}) => withTexts(vacancy({ id: 1, ...overrides }))
 
   async function openAndSave(change: () => Promise<void> | void) {
     await userEvent.click(await screen.findByRole('button', { name: 'Python Developer' }))
@@ -399,7 +396,7 @@ describe('export', () => {
 describe('the dialog never overwrites newer data with what it showed earlier', () => {
   /** Remembers changes and, like the real API, fills in the dates when a vacancy is applied to. */
   function statefulServer() {
-    let stored: VacancyDetail = { ...vacancy({ id: 1, description: 'We need Python.' }), history: [] }
+    let stored = withTexts(vacancy({ id: 1 }), { description: 'We need Python.' })
     const api = mockApi({
       'GET /vacancies': () => page([stored]),
       'GET /vacancies/reminders': () => [],

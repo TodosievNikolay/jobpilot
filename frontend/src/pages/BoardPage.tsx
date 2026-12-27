@@ -5,13 +5,7 @@ import { VacancyDialog } from '../components/VacancyDialog'
 import { api } from '../lib/api'
 import { saveBlob } from '../lib/download'
 import { addDays, followUpInfo, formatSalary, localDate, needsFollowUp } from '../lib/format'
-import {
-  STATUS_LABELS,
-  STATUSES,
-  type Status,
-  type Vacancy,
-  type VacancyPage,
-} from '../lib/types'
+import { STATUS_LABELS, STATUSES, type Status, type Vacancy } from '../lib/types'
 import { useDebounced } from '../lib/useDebounced'
 
 interface DialogState {
@@ -39,12 +33,9 @@ export function BoardPage() {
       api.updateVacancy(id, { status }),
     onMutate: async ({ id, status }) => {
       await queryClient.cancelQueries({ queryKey: ['vacancies'] })
-      const snapshots = queryClient.getQueriesData<VacancyPage>({ queryKey: ['vacancies'] })
-      queryClient.setQueriesData<VacancyPage>({ queryKey: ['vacancies'] }, (page) =>
-        page && {
-          ...page,
-          items: page.items.map((v) => (v.id === id ? { ...v, status } : v)),
-        },
+      const snapshots = queryClient.getQueriesData<Vacancy[]>({ queryKey: ['vacancies'] })
+      queryClient.setQueriesData<Vacancy[]>({ queryKey: ['vacancies'] }, (list) =>
+        list?.map((v) => (v.id === id ? { ...v, status } : v)),
       )
       return { snapshots }
     },
@@ -70,7 +61,7 @@ export function BoardPage() {
       offer: [],
       rejected: [],
     }
-    for (const vacancy of vacancies.data?.items ?? []) groups[vacancy.status].push(vacancy)
+    for (const vacancy of vacancies.data ?? []) groups[vacancy.status].push(vacancy)
     return groups
   }, [vacancies.data])
 
@@ -78,11 +69,10 @@ export function BoardPage() {
     event.preventDefault()
     setDragOver(null)
     const id = Number(event.dataTransfer.getData('text/plain'))
-    const card = vacancies.data?.items.find((v) => v.id === id)
+    const card = vacancies.data?.find((v) => v.id === id)
     if (card && card.status !== status) move.mutate({ id, status })
   }
 
-  const total = vacancies.data?.total ?? 0
   const today = localDate()
 
   return (
@@ -139,7 +129,7 @@ export function BoardPage() {
 
       <Reminders today={today} onOpen={(vacancy) => setDialog({ id: vacancy.id, status: vacancy.status })} />
 
-      {vacancies.isSuccess && total === 0 && !q && !remoteOnly && (
+      {vacancies.data?.length === 0 && !q && !remoteOnly && (
         <div className="empty">
           <h2>No vacancies yet</h2>
           <p className="muted">
