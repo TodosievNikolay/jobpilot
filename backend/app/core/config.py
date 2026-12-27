@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     secret_key: str = INSECURE_DEFAULT_SECRET
     access_token_expire_minutes: int = 60 * 24
     bcrypt_rounds: int = 12
+    # Guessing passwords: attempts from one address in a window, on one account and in total.
+    auth_window_seconds: int = 15 * 60
+    login_attempts_per_account: int = 10
+    auth_attempts_per_address: int = 100
 
     # CORS: a JSON list or a comma-separated string
     cors_origins: Annotated[list[str], NoDecode] = [

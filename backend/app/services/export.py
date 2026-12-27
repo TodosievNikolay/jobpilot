@@ -23,6 +23,9 @@ COLUMNS = (
     "match_score",
     "notes",
     "created_at",
+    # The export is also the copy to keep before deleting the account, so nothing typed is missing.
+    "cover_letter",
+    "description",
 )
 
 # Spreadsheets treat a cell that starts with one of these as a formula, so a vacancy titled

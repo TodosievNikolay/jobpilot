@@ -6,6 +6,8 @@ the event loop responsive.
 
 import asyncio
 import datetime as dt
+import secrets
+from dataclasses import dataclass
 from functools import lru_cache
 
 import bcrypt
@@ -43,17 +45,36 @@ def dummy_hash() -> str:
     return hash_password_sync("not-a-real-password", rounds=12)
 
 
-def create_access_token(subject: int, secret: str, expires_minutes: int) -> str:
+def new_session_key() -> str:
+    return secrets.token_hex(16)
+
+
+@dataclass(frozen=True)
+class TokenData:
+    user_id: int
+    session_key: str
+
+
+def create_access_token(
+    subject: int, secret: str, expires_minutes: int, session_key: str = ""
+) -> str:
+    """`session_key` ties the token to the account's current key (see `User.session_key`)."""
     now = dt.datetime.now(dt.UTC)
-    payload = {"sub": str(subject), "iat": now, "exp": now + dt.timedelta(minutes=expires_minutes)}
+    payload = {
+        "sub": str(subject),
+        "key": session_key,
+        "iat": now,
+        "exp": now + dt.timedelta(minutes=expires_minutes),
+    }
     return jwt.encode(payload, secret, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str, secret: str) -> int:
+def decode_access_token(token: str, secret: str) -> TokenData:
     try:
         payload = jwt.decode(
             token, secret, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]}
         )
-        return int(payload["sub"])
+        # Tokens from before session keys have none, like the accounts of that time.
+        return TokenData(int(payload["sub"]), str(payload.get("key", "")))
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise TokenError(str(exc)) from exc

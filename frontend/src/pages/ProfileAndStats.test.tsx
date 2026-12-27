@@ -61,6 +61,70 @@ describe('ProfilePage', () => {
     expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ about: 'I like APIs. And tests.' })
   })
 
+  describe('account', () => {
+    const open = async (name: string) => {
+      const section = await screen.findByRole('region', { name: 'Account' })
+      const title = within(section).getByText(name, { selector: 'summary' })
+      await userEvent.click(title)
+      return within(title.closest('details') as HTMLElement)
+    }
+
+    it('changes the password and goes on with the new session', async () => {
+      const { calls } = mockApi({
+        'GET /auth/me': () => me,
+        'POST /auth/password': () => ({ access_token: 'new-token' }),
+      })
+      renderWithProviders(<ProfilePage />)
+      const form = await open('Change password')
+      await userEvent.type(form.getByLabelText('Current password'), 'password123')
+      await userEvent.type(form.getByLabelText('New password'), 'a-new-password')
+      await userEvent.click(form.getByRole('button', { name: 'Change password' }))
+
+      expect(await form.findByRole('status')).toHaveTextContent('Password changed.')
+      expect(localStorage.getItem('jobpilot.token')).toBe('new-token')
+      expect(form.getByLabelText('New password')).toHaveValue('')
+      expect(calls.at(-1)?.body).toEqual({ current_password: 'password123', new_password: 'a-new-password' })
+    })
+
+    it('stays signed in when the current password was wrong', async () => {
+      mockApi({
+        'GET /auth/me': () => me,
+        'POST /auth/password': () => errorResponse(400, 'The password is not correct'),
+      })
+      renderWithProviders(<ProfilePage />)
+      const form = await open('Change password')
+      await userEvent.type(form.getByLabelText('Current password'), 'wrong')
+      await userEvent.type(form.getByLabelText('New password'), 'a-new-password')
+      await userEvent.click(form.getByRole('button', { name: 'Change password' }))
+
+      expect(await form.findByRole('alert')).toHaveTextContent('The password is not correct')
+      expect(localStorage.getItem('jobpilot.token')).toBe('tok')
+    })
+
+    it('deletes the account and signs out', async () => {
+      const answers = [errorResponse(400, 'The password is not correct'), undefined]
+      const { calls } = mockApi({
+        'GET /auth/me': () => me,
+        'POST /auth/delete-account': () => answers.shift(),
+      })
+      renderWithProviders(<ProfilePage />)
+      const form = await open('Delete account')
+      const button = form.getByRole('button', { name: 'Delete my account for good' })
+      await userEvent.click(button)
+      expect(calls.some((c) => c.path === '/auth/delete-account')).toBe(false) // the password is missing
+
+      await userEvent.type(form.getByLabelText('Your password'), 'password123')
+      await userEvent.click(button)
+      expect(await form.findByRole('alert')).toHaveTextContent('The password is not correct')
+      expect(localStorage.getItem('jobpilot.token')).toBe('tok')
+
+      await userEvent.click(button)
+      await vi.waitFor(() => expect(localStorage.getItem('jobpilot.token')).toBeNull())
+      expect(screen.queryByRole('region', { name: 'Account' })).not.toBeInTheDocument()
+      expect(calls.at(-1)?.body).toEqual({ password: 'password123' })
+    })
+  })
+
   describe('resume import', () => {
     const resume = 'Built data pipelines with Kafka and Terraform, in Python.'
 

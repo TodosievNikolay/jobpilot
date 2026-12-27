@@ -72,6 +72,8 @@ class InMemoryCache:
     async def incr(self, key: str, ttl: int) -> int:
         entry = self._live(key)
         if entry is None:
+            if len(self._data) >= self._MAX_ENTRIES:
+                self._purge()
             self._data[key] = (self._clock() + ttl, "1")
             return 1
         count = int(entry[1]) + 1

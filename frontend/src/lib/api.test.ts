@@ -118,6 +118,24 @@ describe('request handling', () => {
     window.removeEventListener(UNAUTHORIZED_EVENT, listener)
   })
 
+  it('keeps a token that replaced the rejected one', async () => {
+    tokenStore.set('old')
+    const listener = vi.fn()
+    window.addEventListener(UNAUTHORIZED_EVENT, listener)
+    mockApi({
+      'GET /auth/me': () => {
+        tokenStore.set('new') // the password was changed while this request was on its way
+        return errorResponse(401, 'Invalid or expired token')
+      },
+    })
+
+    await expect(api.me()).rejects.toMatchObject({ status: 401 })
+
+    expect(tokenStore.get()).toBe('new')
+    expect(listener).not.toHaveBeenCalled()
+    window.removeEventListener(UNAUTHORIZED_EVENT, listener)
+  })
+
   it('does not treat a failed login as an expired session', async () => {
     const listener = vi.fn()
     window.addEventListener(UNAUTHORIZED_EVENT, listener)

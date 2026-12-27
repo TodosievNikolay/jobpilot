@@ -3,6 +3,7 @@ import pytest
 
 from app.core.config import INSECURE_DEFAULT_SECRET
 from app.core.security import (
+    TokenData,
     TokenError,
     create_access_token,
     decode_access_token,
@@ -26,8 +27,13 @@ async def test_verify_password_rejects_garbage_hash():
 
 
 def test_token_roundtrip():
-    token = create_access_token(42, SECRET, expires_minutes=5)
-    assert decode_access_token(token, SECRET) == 42
+    token = create_access_token(42, SECRET, expires_minutes=5, session_key="abc")
+    assert decode_access_token(token, SECRET) == TokenData(user_id=42, session_key="abc")
+
+
+def test_a_token_from_before_session_keys_has_an_empty_one():
+    token = jwt.encode({"sub": "42", "exp": 9999999999}, SECRET, algorithm="HS256")
+    assert decode_access_token(token, SECRET) == TokenData(user_id=42, session_key="")
 
 
 def test_expired_token_is_rejected():

@@ -30,9 +30,12 @@ def _bcrypt_limit(password: str) -> str:
     return password
 
 
+NewPassword = Annotated[str, Field(min_length=8), AfterValidator(_bcrypt_limit)]
+
+
 class UserCreate(BaseModel):
     email: EmailStr
-    password: Annotated[str, Field(min_length=8), AfterValidator(_bcrypt_limit)]
+    password: NewPassword
     full_name: str = Field("", max_length=120)
 
 
@@ -51,6 +54,15 @@ class UserRead(BaseModel):
     skills: list[str]
     about: str
     created_at: dt.datetime
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: NewPassword
+
+
+class AccountDeletion(BaseModel):
+    password: str
 
 
 class Token(BaseModel):
