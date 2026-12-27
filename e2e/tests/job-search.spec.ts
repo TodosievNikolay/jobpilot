@@ -26,18 +26,56 @@ test('a new user adds a vacancy, sees the match and gets a reminder after applyi
   await page.getByLabel('Title').fill('Python Developer')
   await page.getByLabel('Company').fill('Acme')
   await page.getByLabel('Job description').fill(POSTING)
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('dialog')).toBeHidden()
-
-  await page.getByRole('button', { name: 'Python Developer' }).click()
-  await page.getByRole('button', { name: 'Analyze with AI' }).click()
+  await page.getByRole('button', { name: 'Save and analyze' }).click()
   // Python and PostgreSQL out of four required skills (2 points each) and one optional (1 point)
   await expect(page.getByRole('dialog').getByLabel('Match score 44 out of 100')).toBeVisible()
   await statusField(page).selectOption('applied')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
 
   await expect(column(page, 'Applied').getByText('Python Developer')).toBeVisible()
   await expect(card(page, 'Python Developer').getByText('Follow up in 7d')).toBeVisible()
+
+  // Learning Docker changes the score, without analysing anything again.
+  await page.getByRole('link', { name: 'Profile' }).click()
+  await page.getByRole('button', { name: '+ Docker' }).click()
+  await page.getByRole('button', { name: 'Save profile' }).click()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Board' }).click()
+  await expect(card(page, 'Python Developer').getByLabel('Match score 67 out of 100')).toBeVisible()
+})
+
+test('a posting from the Analyze page is saved with its score', async ({ page, request }) => {
+  await signIn(page, await createAccount(request, { skills: ['Python', 'PostgreSQL'] }))
+  await page.getByRole('link', { name: 'Analyze' }).click()
+  await page.getByLabel('Job description').fill(POSTING)
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click()
+  await page.getByRole('button', { name: 'Save to the board' }).click()
+
+  await page.getByLabel('Title').fill('Python Developer')
+  await page.getByLabel('Company').fill('Acme')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('link', { name: 'Open the board' }).click()
+
+  await expect(card(page, 'Python Developer').getByLabel('Match score 44 out of 100')).toBeVisible()
+})
+
+test('closing a vacancy does not throw away what was typed', async ({ page, request }) => {
+  const account = await createAccount(request)
+  await addVacancy(request, account, { title: 'Backend Engineer', company: 'Globex' })
+  await signIn(page, account)
+  await page.getByRole('button', { name: 'Backend Engineer' }).click()
+  const notes = page.getByRole('dialog').getByLabel('Notes')
+  await notes.fill('Call Anna on Monday')
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.keyboard.press('Enter') // "Keep editing" has the focus
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(notes).toHaveValue('Call Anna on Monday')
+
+  await page.mouse.click(5, 300) // next to the dialog
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
 })
 
 test('dragging a card with the mouse moves it for good', async ({ page, request }) => {

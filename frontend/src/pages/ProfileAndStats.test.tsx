@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Stats, User } from '../lib/types'
+import type { Analysis, Stats, User, VacancyDetail } from '../lib/types'
 import { errorResponse, mockApi } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
 import { AnalyzePage } from './AnalyzePage'
@@ -165,6 +165,41 @@ describe('AnalyzePage', () => {
     mockApi({ 'GET /auth/me': () => ({ ...me, skills: [] }) })
     renderWithProviders(<AnalyzePage />)
     expect(await screen.findByRole('link', { name: 'Add your skills' })).toHaveAttribute('href', '/profile')
+  })
+
+  it('saves the analysed posting to the board together with its score', async () => {
+    const analysis: Analysis = {
+      required_skills: ['Python'], nice_to_have_skills: [], seniority: 'junior', min_years_experience: null,
+      summary: 'Junior-level role.', provider: 'heuristic', matched_skills: ['Python'], missing_skills: [],
+      match_score: 100, analyzed_at: '2026-12-27T10:00:00Z',
+    }
+    const { calls } = mockApi({
+      'GET /auth/me': () => me,
+      'POST /ai/analyze': () => analysis,
+      'POST /vacancies': ({ body }) => ({ ...(body as VacancyDetail), id: 7, analysis: null, history: [] }),
+      'POST /vacancies/7/analyze': () => analysis,
+    })
+    renderWithProviders(<AnalyzePage />)
+    const posting = await screen.findByLabelText('Job description')
+    await userEvent.type(posting, 'We are looking for a Python developer.')
+    await userEvent.click(screen.getByRole('button', { name: 'Analyze' }))
+    const save = await screen.findByRole('button', { name: 'Save to the board' })
+    await userEvent.type(posting, ' Typed later.')
+
+    await userEvent.click(save)
+    const dialog = within(screen.getByRole('dialog', { name: 'New vacancy' }))
+    expect(dialog.getByLabelText('Job description')).toHaveValue('We are looking for a Python developer.')
+    await userEvent.type(dialog.getByLabelText('Title'), 'Python Developer')
+    await userEvent.type(dialog.getByLabelText('Company'), 'Acme')
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('link', { name: 'Open the board' })).toHaveAttribute('href', '/')
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([
+      '/ai/analyze',
+      '/vacancies',
+      '/vacancies/7/analyze',
+    ])
   })
 })
 

@@ -160,6 +160,7 @@ Interactive documentation: `/docs`.
 - **Security basics.** bcrypt hashes, constant-time-ish login (a dummy hash is verified for unknown e-mails),
   JWTs with a required `exp`, 404 (not 403) for other users' vacancies, the app refuses to start in `prod`
   with the default secret, containers run as a non-root user.
+- **Typed text is not lost.** Closing a vacancy with unsaved changes asks first, and so does leaving the page.
 - **Funnel from history.** Each status change is stored, so "reached an interview" stays correct for
   vacancies that were rejected afterwards.
 - **Portable migrations.** Statuses are VARCHAR rather than a native enum type, JSON columns instead of
